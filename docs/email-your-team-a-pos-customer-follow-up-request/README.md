@@ -21,7 +21,7 @@ Send your team a customer’s contact details and optional short answers when st
 ## Subscriptions
 
 ```liquid
-mechanic/user/customer
+mechanic/pos/customer
 ```
 
 [Learn about event subscriptions in Mechanic](https://learn.mechanic.dev/core/tasks/subscriptions)
@@ -41,7 +41,7 @@ POS customer actions must be enabled and deployed for the shop. Installing this 
 
 ## Behavior
 
-The button queues an ordinary mechanic/user/customer event for the connected task. The selected customer is available as customer, and optional answers as input. No webhook URL or shared secret is needed. Request received means the request was accepted; task execution and email delivery happen in the background and cannot return a result to POS.
+The button queues an ordinary mechanic/pos/customer event for the connected task. The selected customer is available as customer, and optional answers as input. No webhook URL or shared secret is needed. Request received means the request was accepted; task execution and email delivery happen in the background and cannot return a result to POS.
 
 A repeated tap or retry of the same request reuses its receipt. Intentionally sending another request, manually rerunning an event, or retrying an email action may send another email. Check the event before doing so.
 
