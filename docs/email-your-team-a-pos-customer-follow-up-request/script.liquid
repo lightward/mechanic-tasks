@@ -1,12 +1,14 @@
 {% comment %}
+  {{ options.pos_event_topic__required }}
   {{ options.email_recipients__email_array_required }}
 {% endcomment %}
 {% assign recipients = options.email_recipients__email_array_required %}
-{% assign customer_gid = customer.admin_graphql_api_id %}
+{% assign customer_gid = event.data.customer.admin_graphql_api_id %}
+{% assign input = event.data.answers %}
 {% if event.preview %}
   {% assign customer_gid = "gid://shopify/Customer/1234567890" %}
   {% if recipients == blank %}{% assign recipients = "team@example.com" | split: "," %}{% endif %}
-{% elsif event.topic != "mechanic/pos/customer" or event.source != "pos" or event.data.__pos.form_id == blank %}
+{% elsif event.topic != options.pos_event_topic__required or event.source != "pos" or event.data.pos.form_id == blank %}
   {% log "This is not a POS customer request. No email was queued." %}{% break %}
 {% endif %}
 {% unless customer_gid contains "gid://shopify/Customer/" %}
