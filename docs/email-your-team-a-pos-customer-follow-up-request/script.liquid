@@ -1,0 +1,49 @@
+{% comment %}
+  {{ options.email_recipients__email_array_required }}
+{% endcomment %}
+{% assign recipients = options.email_recipients__email_array_required %}
+{% assign customer_gid = customer.admin_graphql_api_id %}
+{% if event.preview %}
+  {% assign customer_gid = "gid://shopify/Customer/1234567890" %}
+  {% if recipients == blank %}{% assign recipients = "team@example.com" | split: "," %}{% endif %}
+{% elsif event.topic != "mechanic/user/customer" or event.source != "pos" or event.data.__pos.form_id == blank %}
+  {% log "This is not a POS customer request. No email was queued." %}{% break %}
+{% endif %}
+{% unless customer_gid contains "gid://shopify/Customer/" %}
+  {% error "The request is missing its customer." %}{% break %}
+{% endunless %}
+{% if recipients == blank %}
+  {% error "Choose the inboxes that should receive customer follow-up requests." %}{% break %}
+{% endif %}
+{% capture query %}
+  query { customer(id: {{ customer_gid | json }}) { id displayName email phone } }
+{% endcapture %}
+{% assign result = query | shopify %}
+{% assign contact = result.data.customer %}
+{% if event.preview %}
+  {% capture sample %}{"id":"gid://shopify/Customer/1234567890","displayName":"Alex Morgan","email":"alex@example.com","phone":"+12045550123"}{% endcapture %}
+  {% assign contact = sample | parse_json %}
+  {% capture sample_input %}{"note":"Please call tomorrow about a repair."}{% endcapture %}
+  {% assign input = sample_input | parse_json %}
+{% elsif result.errors != blank or contact == nil %}
+  {% error "Shopify could not load this customer. Check customer access and the event before retrying." %}{% break %}
+{% endif %}
+{% capture body %}
+  <p>Your POS team requested a customer follow-up.</p>
+  <p><strong>{{ contact.displayName | escape }}</strong><br>
+  {% if contact.email != blank %}Email: {{ contact.email | escape }}<br>{% endif %}
+  {% if contact.phone != blank %}Phone: {{ contact.phone | escape }}{% endif %}</p>
+  {% for pair in input %}
+    {% assign value_type = pair.last | json | slice: 0, 1 %}
+    {% if value_type == '"' and pair.last != blank %}
+      <p><strong>{{ pair.first | replace: "_", " " | capitalize | escape }}</strong><br>{{ pair.last | escape | newline_to_br }}</p>
+    {% elsif pair.last == true or pair.last == false %}
+      <p><strong>{{ pair.first | replace: "_", " " | capitalize | escape }}</strong>: {% if pair.last %}Yes{% else %}No{% endif %}</p>
+    {% endif %}
+  {% endfor %}
+  <p><a href="https://{{ shop.myshopify_domain | escape }}/admin/customers/{{ contact.id | split: '/' | last | escape }}">View customer in Shopify</a></p>
+{% endcapture %}
+{% capture subject %}Customer follow-up: {{ contact.displayName | strip_newlines }}{% endcapture %}
+{% action "email" %}
+  {"to": {{ recipients | json }}, "subject": {{ subject | strip | truncate: 200, "" | json }}, "body": {{ body | strip | json }}, "from_display_name": {{ shop.name | json }}, "reply_to": {{ shop.customer_email | json }}}
+{% endaction %}
