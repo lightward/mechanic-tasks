@@ -34,7 +34,7 @@ Email saved Mechanic POS form answers to your workshop or team after a paid POS 
 ## Set up the workflow
 
 1. In Mechanic **Forms → Create form → Point of sale**, choose **Add engraving** (item and engraving text) or **Add a gift note** (one message). Keep it short for staff at the counter. You can customize the fields; this task includes every nonempty saved answer.
-2. Publish the form and add the **Mechanic Forms** tile in Shopify POS. An active cart with an item is required. This is a save-with-sale workflow, not standalone registration.
+2. Publish the form and add the **Mechanic Forms** tile from the same Mechanic app in Shopify POS. If you have production, staging, or development apps installed together, check which app the tile belongs to. An active cart with an item is required. This is a save-with-sale workflow, not standalone registration.
 3. Open the form's **Submission settings**, copy its **Form ID**, and paste it into this task's **POS form ID** option. Choose the recipient inboxes in **Email recipients**. No webhook or shared secret is needed. Install a separate copy of the task for each form you want to email; each copy can have its own recipients.
 4. Save and enable this task. Make sure the shop is [approved to send email](https://learn.mechanic.dev/platform/email).
 5. In POS, add a product, open the form, enter the answers, and choose **Save to cart**. Complete a paid test sale. Check the saved order details, the Mechanic email action, and an inbox you control. Form preview and Save to cart do not send this email. Task preview uses sample engraving answers to show the email without sending it.
@@ -52,6 +52,8 @@ Email runs asynchronously after payment. Save confirms storage, not email delive
 ## Availability
 
 POS Forms must be enabled for the shop, and the POS extension must be installed. Installing this task does not enable POS Forms or create a form. Existing forms continue to work; the task supports the current version 1 POS saved-answer format.
+
+See the [POS Forms guide](https://learn.mechanic.dev/app/pos-forms) for placement, prefill, and troubleshooting.
 
 
 ## Installing this task

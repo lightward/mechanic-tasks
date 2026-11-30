@@ -34,8 +34,9 @@ Send your team a customer’s contact details and optional short answers when st
 1. Add this task, choose the recipient inboxes, and enable it. Approve any requested Shopify customer access and email access.
 2. In Forms, choose Point of Sale → Request a customer follow-up.
 3. In Submission settings, use Run tasks now. Set the form’s Event topic and this task’s POS event topic option to the same value. Both default to `user/pos/customer_follow_up`.
-4. Save and publish the form. In Shopify POS, open a customer → Mechanic actions → Request a customer follow-up, optionally add a short note, and submit.
-5. Check the event and team inbox. Receipt confirmation means the event was accepted; task execution and email delivery happen in the background.
+4. Save and publish the form. In Shopify admin, open **Point of Sale → Edit Point of Sale → Apps**, select the Mechanic extension, enable **Activate on: Customer details**, and save. This one-time activation applies across locations and is separate from adding the home tile.
+5. In Shopify POS, open a customer → Mechanic actions → Request a customer follow-up, optionally add a short note, and submit.
+6. Check the event and team inbox. Receipt confirmation means the event was accepted; task execution and email delivery happen in the background.
 
 The customer action appears in POS only while its topic has at least one enabled task subscriber. Cart-saving forms are unaffected.
 
@@ -44,6 +45,8 @@ This uses ordinary Mechanic subscriptions: every enabled task subscribed to the 
 The event includes the viewed customer in `event.data.customer` and short answers in `event.data.answers`. This task reads the customer’s current name, email, and phone from Shopify and emails your configured team, not the customer. It does not update marketing consent or send marketing email. Other tasks can use the same event to call a CRM, service system, ERP, or another API.
 
 Requires the POS customer-action API, UI, extension, and shop rollout flag. Installing this task does not enable POS or create a form. Re-running an accepted event can send another email.
+See the [POS Forms guide](https://learn.mechanic.dev/app/pos-forms) for placement, prefill, and troubleshooting.
+
 
 ## Installing this task
 
