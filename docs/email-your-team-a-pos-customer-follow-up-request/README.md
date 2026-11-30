@@ -45,7 +45,7 @@ This uses ordinary Mechanic subscriptions: every enabled task subscribed to the 
 The event includes the viewed customer in `event.data.customer` and short answers in `event.data.answers`. This task reads the customer’s current name, email, and phone from Shopify and emails your configured team, not the customer. It does not update marketing consent or send marketing email. Other tasks can use the same event to call a CRM, service system, ERP, or another API.
 
 Requires the POS customer-action API, UI, extension, and shop rollout flag. Installing this task does not enable POS or create a form. Re-running an accepted event can send another email.
-See the [POS Forms guide](https://learn.mechanic.dev/app/pos-forms) for placement, prefill, and troubleshooting.
+See the [POS Forms guide](https://learn.mechanic.dev/core/forms/pos-forms) for placement, prefill, and troubleshooting.
 
 
 ## Installing this task

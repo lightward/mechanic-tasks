@@ -53,7 +53,7 @@ Email runs asynchronously after payment. Save confirms storage, not email delive
 
 POS Forms must be enabled for the shop, and the POS extension must be installed. Installing this task does not enable POS Forms or create a form. Existing forms continue to work; the task supports the current version 1 POS saved-answer format.
 
-See the [POS Forms guide](https://learn.mechanic.dev/app/pos-forms) for placement, prefill, and troubleshooting.
+See the [POS Forms guide](https://learn.mechanic.dev/core/forms/pos-forms) for placement, prefill, and troubleshooting.
 
 
 ## Installing this task
