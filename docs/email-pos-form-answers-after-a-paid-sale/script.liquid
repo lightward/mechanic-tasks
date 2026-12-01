@@ -10,7 +10,7 @@
   {% if recipients == blank %}{% assign recipients = "workshop@example.com" | split: "," %}{% endif %}
   {% capture sample_answers %}{"version":1,"formRevision":1,"savedWithCustomerId":null,"answers":{"item":"Silver bracelet, one","engraving_text":"Love, Alex"}}{% endcapture %}
   {% capture sample %}
-    {"id":1234567890,"name":"#1001","source_name":"pos","financial_status":"paid","cancelled_at":null,"note_attributes":[{"name":{{ form_id | prepend: "_mechanic_pos_" | json }},"value":{{ sample_answers | json }}}]}
+    {"id":1234567890,"name":"#1001","source_name":"pos","financial_status":"paid","cancelled_at":null,"note_attributes":[{"name":{{ form_id | prepend: "_mechanic_pos_" | json }},"value":{{ sample_answers | json }}}],"line_items":[{"id":987654321,"title":"Silver ring","sku":"RING-S","quantity":2,"properties":[{"name":{{ form_id | prepend: "_mechanic_pos_" | json }},"value":"{\"version\":1,\"answers\":{\"engraving_text\":\"Forever\"}}"}]}]}
   {% endcapture %}
   {% assign order = sample | parse_json %}
 {% endif %}
@@ -22,14 +22,36 @@
   {% log "This is not a paid, uncancelled POS sale. No email was queued." %}{% break %}
 {% endunless %}
 {% assign property_name = form_id | prepend: "_mechanic_pos_" %}
+{% assign submissions = array %}
 {% assign matches = order.note_attributes | where: "name", property_name %}
-{% if matches.size == 0 %}
-  {% log "This sale has no saved answers for the selected POS form. No email was queued." %}{% break %}
-{% endif %}
-{% if matches.size != 1 %}
+{% if matches.size > 1 %}
   {% error "More than one saved property matches this POS form. Review the order's additional details. No email was queued." %}{% break %}
 {% endif %}
-{% assign raw = matches.first.value %}
+{% if matches.size == 1 %}
+  {% assign submission = hash %}
+  {% assign submission["raw"] = matches.first.value %}
+  {% assign submissions = submissions | push: submission %}
+{% endif %}
+{% for line in order.line_items %}
+  {% assign matches = line.properties | where: "name", property_name %}
+  {% if matches.size > 1 %}
+    {% error "More than one saved property matches this POS form on an order line. No email was queued." %}{% break %}
+  {% endif %}
+  {% if matches.size == 1 %}
+    {% assign submission = hash %}
+    {% assign submission["raw"] = matches.first.value %}
+    {% assign submission["line"] = line %}
+    {% assign submissions = submissions | push: submission %}
+  {% endif %}
+{% endfor %}
+{% if matches.size > 1 %}{% break %}{% endif %}
+{% if submissions.size == 0 %}
+  {% log "This sale has no saved answers for the selected POS form. No email was queued." %}{% break %}
+{% endif %}
+{% assign sections = array %}
+{% for submission in submissions %}
+{% assign invalid_submission = true %}
+{% assign raw = submission.raw %}
 {% assign raw_type = raw | json | slice: 0, 1 %}
 {% unless raw_type == '"' and raw.size <= 4096 %}
   {% error "The saved POS form data is invalid or too long. No email was queued." %}{% break %}
@@ -66,7 +88,24 @@
 {% if invalid_answers %}
   {% error "The saved POS form contains unsupported answer values. No email was queued." %}{% break %}
 {% endif %}
-{% if answer_count == 0 %}
+{% assign invalid_submission = false %}
+{% if answer_count == 0 %}{% continue %}{% endif %}
+{% capture section %}
+  {% if submission.line %}
+    <h3>{{ submission.line.title | escape }}</h3>
+    <p>Quantity: {{ submission.line.quantity | escape }}{% if submission.line.sku != blank %} · SKU: {{ submission.line.sku | escape }}{% endif %}</p>
+    {{ details }}
+    <p>These answers apply to every unit on this order line.</p>
+  {% else %}
+    <h3>Sale instructions</h3>
+    {{ details }}
+    <p>These answers describe the sale. Item descriptions are entered by staff, not automatically linked to an order line.</p>
+  {% endif %}
+{% endcapture %}
+{% assign sections = sections | push: section %}
+{% endfor %}
+{% if invalid_submission %}{% break %}{% endif %}
+{% if sections.size == 0 %}
   {% log "The selected POS form has no completed answers. No email was queued." %}{% break %}
 {% endif %}
 {% if recipients == blank %}
@@ -76,8 +115,7 @@
 {% capture body %}
   <p>A paid POS sale has instructions for your team.</p>
   <p><strong>Order {{ order.name | escape }}</strong></p>
-  {{ details }}
-  <p>These answers describe the sale. Item descriptions are entered by staff, not automatically linked to an order line.</p>
+  {{ sections | join: "" }}
   <p><a href="https://{{ shop.myshopify_domain | escape }}/admin/orders/{{ order.id | escape }}">View order in Shopify</a></p>
 {% endcapture %}
 {% action "email" %}
