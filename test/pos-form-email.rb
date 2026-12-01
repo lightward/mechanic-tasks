@@ -76,4 +76,40 @@ check.call('preview synthesizes realistic email without a webhook order', lambda
   v['options'] = {}
 }) { |r| r.dig('action', 'type') == 'email' && r.dig('action', 'options', 'body').include?('Silver bracelet') }
 check.call('preview shows the email even when the default sample order is online', ->(v) { v['event']['preview'] = true; v['order']['source_name'] = 'web' }) { |r| r.dig('action', 'type') == 'email' }
+item_sale = lambda do |v|
+  saved = v['order']['note_attributes'].first
+  v['order']['note_attributes'] = []
+  v['order']['line_items'] = [
+    {'id' => 101, 'title' => 'Ring <silver>', 'sku' => 'RING&1', 'quantity' => 2, 'properties' => [saved]},
+    {'id' => 102, 'title' => 'Ring <silver>', 'sku' => 'RING&1', 'quantity' => 1, 'properties' => [{'name' => saved['name'], 'value' => JSON.generate({'version' => 1, 'answers' => {'engraving_text' => 'Jamie'}})}]},
+  ]
+end
+check.call('multiple item lines of one variant retain distinct answers and quantities', item_sale) do |r|
+  body = r.dig('action', 'options', 'body')
+  body.include?('Ring &lt;silver&gt;') && body.include?('RING&amp;1') && body.include?('Quantity: 2') && body.include?('Quantity: 1') && body.include?('Love, Alex') && body.include?('Jamie') && !body.include?('Sale instructions')
+end
+check.call('sale and item answers produce one combined email', lambda { |v|
+  sale = v['order']['note_attributes'].dup
+  item_sale.call(v)
+  v['order']['note_attributes'] = sale
+}) do |r|
+  body = r.dig('action', 'options', 'body')
+  body.include?('Sale instructions') && body.include?('Ring &lt;silver&gt;') && r['action']['type'] == 'email'
+end
+check.call('unrelated line form is skipped', lambda { |v|
+  item_sale.call(v)
+  v['order']['line_items'].each { |line| line['properties'][0]['name'] = '_mechanic_pos_other' }
+}) { |r| !r.key?('action') && !r.key?('error') }
+check.call('invalid later line prevents any partial email', lambda { |v|
+  item_sale.call(v)
+  v['order']['line_items'][1]['properties'][0]['value'] = '{'
+}) { |r| r.key?('error') && !r.key?('action') }
+check.call('duplicate line property prevents any partial email', lambda { |v|
+  item_sale.call(v)
+  v['order']['line_items'][1]['properties'] *= 2
+}) { |r| r.key?('error') && !r.key?('action') }
+check.call('blank first line does not swallow later completed answers', lambda { |v|
+  item_sale.call(v)
+  v['order']['line_items'][0]['properties'][0]['value'] = JSON.generate({'version' => 1, 'answers' => {'engraving_text' => ''}})
+}) { |r| r.dig('action', 'options', 'body').include?('Jamie') }
 puts "#{checks} checks passed; no Shopify requests or emails sent."
