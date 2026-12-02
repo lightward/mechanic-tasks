@@ -49,10 +49,16 @@
 
   {% assign products = bulkOperation.objects | where: "__typename", "Product" %}
   {% assign images = bulkOperation.objects | where: "__typename", "Image" %}
-  
+
+  {% assign product_ids_with_images = hash %}
+  {% for image in images %}
+    {% if image.__parentId %}
+      {% assign product_ids_with_images[image.__parentId] = true %}
+    {% endif %}
+  {% endfor %}
+
   {% for product in products %}
-    {% assign product_images = images | where: "__parentId", product.id %}
-    {% if product_images.size == 0 %}
+    {% if product_ids_with_images[product.id] == nil %}
       {% unless product.tags contains options.product_tag_to_add__required %}
         {% action "shopify" %}
           mutation {
