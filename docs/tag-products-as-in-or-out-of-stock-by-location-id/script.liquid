@@ -81,18 +81,33 @@
   {% endif %}
 
   {% assign bulk_products = bulkOperation.objects | where: "__typename", "Product" %}
-  {% assign bulk_variants = bulkOperation.objects | where: "__typename", "ProductVariant" %}
-  {% assign bulk_inventory_levels = bulkOperation.objects | where: "__typename", "InventoryLevel" %}
+  {% assign children_by_type = hash %}
+  {% assign children_by_type["ProductVariant"] = hash %}
+  {% assign children_by_type["InventoryLevel"] = hash %}
+
+  {% for child in bulkOperation.objects %}
+    {% assign child_type = child.__typename %}
+    {% assign parent_id = child.__parentId %}
+    {% if parent_id == blank or children_by_type[child_type] == nil %}
+      {% continue %}
+    {% endif %}
+
+    {% if children_by_type[child_type][parent_id] == nil %}
+      {% assign children_by_type[child_type][parent_id] = array %}
+    {% endif %}
+    {% assign child_index = children_by_type[child_type][parent_id].size %}
+    {% assign children_by_type[child_type][parent_id][child_index] = child %}
+  {% endfor %}
 
   {% for product in bulk_products %}
     {% assign tags_to_add = array %}
     {% assign tags_to_remove = array %}
     {% assign in_stock_by_location_id = hash %}
 
-    {% assign variants = bulk_variants | where: "__parentId", product.id %}
+    {% assign variants = children_by_type["ProductVariant"][product.id] %}
 
     {% for variant in variants %}
-      {% assign inventory_levels = bulk_inventory_levels | where: "__parentId", variant.id %}
+      {% assign inventory_levels = children_by_type["InventoryLevel"][variant.id] %}
 
       {% for inventory_level in inventory_levels %}
         {% assign location_id = inventory_level.location.legacyResourceId %}
