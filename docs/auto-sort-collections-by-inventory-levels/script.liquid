@@ -218,6 +218,16 @@
               id
               tracksInventory
               totalInventory
+              {% if use_sellable_online_quantity %}
+                variants(first: 5) {
+                  pageInfo {
+                    hasNextPage
+                  }
+                  nodes {
+                    sellableOnlineQuantity
+                  }
+                }
+              {% endif %}
             }
           }
         }
@@ -280,54 +290,51 @@
       {% assign product_and_quantity["id"] = product.id %}
 
       {% if use_sellable_online_quantity %}
-        {% comment %}
-          -- query up to max of 2048 variants to sum the sellableOnlineQuantity from each
-        {% endcomment %}
-
-        {% assign sellable_online_quantity = 0 %}
-
-        {% capture query %}
-          query {
-            product(id: {{ product.id | json }}) {
-              variants(
-                first: 2048
-                after: {{ variants_cursor | json }}
-              ) {
-                nodes {
-                  sellableOnlineQuantity
-                }
-              }
-            }
-          }
-        {% endcapture %}
-
-        {% assign variants_result = query | shopify %}
-
-        {% if event.preview %}
-          {% capture variants_result_json %}
-            {
-              "data": {
-                "product": {
-                  "variants": {
-                    "nodes": [
-                      {
-                        "sellableOnlineQuantity": 1
-                      }
-                    ]
+        {% assign variants = product.variants %}
+        {% unless variants.pageInfo.hasNextPage == false %}
+          {% comment %}
+            -- the collection page did not supply all variants; fetch the full set for this product
+          {% endcomment %}
+          {% capture query %}
+            query {
+              product(id: {{ product.id | json }}) {
+                variants(
+                  first: 2048
+                ) {
+                  nodes {
+                    sellableOnlineQuantity
                   }
                 }
               }
             }
           {% endcapture %}
 
-          {% assign variants_result = variants_result_json | parse_json %}
-        {% endif %}
+          {% assign variants_result = query | shopify %}
 
-        {% assign sellable_online_quantity
-          = variants_result.data.product.variants.nodes
-          | map: "sellableOnlineQuantity"
-          | sum
-        %}
+          {% if event.preview %}
+            {% capture variants_result_json %}
+              {
+                "data": {
+                  "product": {
+                    "variants": {
+                      "nodes": [
+                        {
+                          "sellableOnlineQuantity": 1
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            {% endcapture %}
+
+            {% assign variants_result = variants_result_json | parse_json %}
+          {% endif %}
+
+          {% assign variants = variants_result.data.product.variants %}
+        {% endunless %}
+
+        {% assign sellable_online_quantity = variants.nodes | map: "sellableOnlineQuantity" | sum %}
 
         {% if sellable_online_quantity > 0 %}
           {% assign product_and_quantity["quantity"] = sellable_online_quantity %}
