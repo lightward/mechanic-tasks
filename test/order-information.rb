@@ -11,6 +11,10 @@ module OrderInformationOfflineRead
 end
 Liquid::Environment.default.register_filter(OrderInformationOfflineRead)
 task = JSON.parse(File.read(File.expand_path('../tasks/publish-an-order-update-for-a-customer.json', __dir__)))
+installation = Task.new(script: task.fetch('script'), options: task.fetch('options'), enabled: true)
+installation.send(:validate_required_options_are_present)
+raise 'Manual inputs prevent enabling the starter' if installation.errors.any?
+raise 'Manual inputs missing from run form' unless installation.option_specs.select { |spec| spec[:userform] }.map { |spec| spec[:name] }.sort == %w[message order_id]
 response = {'data'=>{'order'=>{'id'=>'gid://shopify/Order/202','customer'=>{'id'=>'gid://shopify/Customer/101'},'metafield'=>nil}}}
 render = lambda do |topic, input = {}, data: {}, source: nil, preview: false, result: response, options: task['options']|
   values = {'event'=>{'topic'=>topic,'source'=>source,'data'=>data,'preview'=>preview},'input'=>input,'options'=>options}
@@ -55,4 +59,4 @@ raise 'Oversized text not rejected' unless objects.any? { |o| o['error'] }
   objects, reads = render.call('mechanic/user/form', {'order_id'=>invalid,'message'=>message})
   raise 'Malformed ID accepted' unless objects.any? { |o| o['error'] } && reads.empty?
 end
-puts '12 order information task checks passed; no live reads or actions performed.'
+puts '13 order information task checks passed; no live reads or actions performed.'

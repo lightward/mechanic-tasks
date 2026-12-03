@@ -1,6 +1,6 @@
 # Publish an order update for a customer
 
-Tags: Orders, Metafields
+Tags: Metafields, Orders
 
 Publish a customer-visible message on an order, and let the customer ask a question about it using a Mechanic information block.
 
@@ -15,8 +15,8 @@ Publish a customer-visible message on an order, and let the customer ask a quest
   "metafield_namespace__required": "custom",
   "metafield_key__required": "mechanic_customer_update",
   "question_event_topic__required": "user/order_update/question",
-  "order_id__userform_required": null,
-  "message__multiline_userform_required": null
+  "order_id__userform": null,
+  "message__multiline_userform": null
 }
 ```
 
