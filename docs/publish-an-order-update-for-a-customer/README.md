@@ -50,9 +50,11 @@ Questions create ordinary events on the configured topic. This task checks that 
 
 Updates run asynchronously. The page reads the latest stored message when it loads; it does not wait for task execution or refresh automatically. This starter keeps one current message, not a conversation or request-history interface.
 
-## Staging test
+## Test the workflow
 
 Use a test order with a customer. Publish “Your proof is ready,” check the page, submit a question, verify the ordinary event/task log, then publish “Your revised proof is ready” and refresh. Check another customer cannot read the first customer’s order. Remove the metafield value to hide the block. Existing metafield definitions must use single-line or multi-line text; the task preserves that type.
+
+See [Customer account and order information](https://learn.mechanic.dev/core/forms-overview/account-information) for the full setup guide.
 
 
 ## Installing this task
