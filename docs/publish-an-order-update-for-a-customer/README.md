@@ -29,6 +29,7 @@ Publish a message on a customer’s order page. When they ask a question, get an
 mechanic/user/form
 {{ options.question_event_topic__required }}
 mechanic/emails/received
+mechanic/actions/perform
 ```
 
 [Learn about event subscriptions in Mechanic](https://learn.mechanic.dev/core/tasks/subscriptions)

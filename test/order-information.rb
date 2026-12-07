@@ -13,9 +13,9 @@ module OfflineOrderRead
 end
 Liquid::Environment.default.register_filter(OfflineOrderRead)
 TOKEN = '12345678-1234-4234-8234-123456789abc'
-KEY = "order-update-reply/task-1/#{TOKEN}"
+KEY = "order-update-reply/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/#{TOKEN}"
 order = {'id'=>'gid://shopify/Order/42','name'=>'#1001','customer'=>{'id'=>'gid://shopify/Customer/21'},'metafield'=>{'type'=>'multi_line_text_field','value'=>'Original update','compareDigest'=>'digest-1'}}
-base = {'event'=>{'topic'=>'user/order_update/question','source'=>'order_status','data'=>{'form'=>{'id'=>'form-1','surface'=>'order_status'},'order'=>{'admin_graphql_api_id'=>order['id']},'customer'=>{'admin_graphql_api_id'=>order['customer']['id']},'answers'=>{'message'=>'Please change the engraving <script>bad</script>'}}},'task'=>{'id'=>'task-1','run'=>{'id'=>TOKEN}},'options'=>task['options'].merge('team_email__email_required'=>'team@example.com'),'shop'=>{'myshopify_domain'=>'example.myshopify.com','name'=>'Example'},'cache'=>{}}
+base = {'event'=>{'id'=>'question-event-1','topic'=>'user/order_update/question','source'=>'order_status','data'=>{'form'=>{'id'=>'form-1','surface'=>'order_status'},'order'=>{'admin_graphql_api_id'=>order['id']},'customer'=>{'admin_graphql_api_id'=>order['customer']['id']},'answers'=>{'message'=>'Please change the engraving <script>bad</script>'}}},'task'=>Mechanic::Liquid::Drops::TaskDrop.new_with_context(ShopLiquidContext.new, Task.new(id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')),'options'=>task['options'].merge('team_email__email_required'=>'team@example.com'),'shop'=>{'myshopify_domain'=>'example.myshopify.com','name'=>'Example'},'cache'=>{}}
 render = ->(values, resource = order) do
   context = Liquid::Context.new(values, {}, {queries: [], order_response: {'data'=>{'order'=>resource}}})
   text = Liquid::Template.parse(task['script'], error_mode: :strict).render!(context)
@@ -24,11 +24,27 @@ render = ->(values, resource = order) do
 end
 checks = 0
 check = ->(name, &block) { raise "FAILED: #{name}" unless block.call; checks += 1; puts "PASS #{name}" }
-copy = ->(v) { Marshal.load(Marshal.dump(v)) }
+copy = ->(v) { v.deep_dup }
 question = render.call(base)
-check.call('question queues cache then email, never writes Shopify') { question[:actions].map { |a| a['type'] } == %w[cache email] }
-cache_action, email_action = question[:actions]
-check.call('reply context expires in seven days and is private to task/run') { cache_action['options'][0..2] == ['setex',KEY,604800] }
+check.call('question first prepares a reply without publishing or emailing') { question[:actions].map { |a| a['type'] } == ['cache'] }
+preparation = question[:actions].first
+preparation_key = preparation['options'][1]
+callback = copy.call(base)
+callback['event'] = {'topic'=>'mechanic/actions/perform'}
+callback['cache'][preparation_key] = preparation['options'][3]
+check.call('preparation emits the callback metadata') { preparation['meta'] == {'stage'=>'prepare_order_reply','key'=>preparation_key} }
+callback['action'] = {'type'=>preparation['type'],'meta'=>preparation['meta'],'run'=>{'id'=>TOKEN,'ok'=>true}}
+prepared = render.call(callback)
+check.call('preparation callback stores private reference, clears temporary data, then emails') {prepared[:actions].map { |a| a['type'] } == %w[cache cache email]}
+cache_action, cleanup, email_action = prepared[:actions]
+check.call('reply context expires in seven days and is private to task/action run') { cache_action['options'][0..2] == ['setex',KEY,604800] }
+check.call('question uses actual TaskDrop without a fabricated task.run') {base['task'].run.nil?}
+v=copy.call(callback); v['action']['run']['ok']=false
+check.call('failed preparation never sends an email') {render.call(v)[:actions].empty?}
+v=copy.call(callback); v['action']['meta']['stage']='another_stage'
+check.call('unrelated callback does nothing') {render.call(v)[:actions].empty?}
+v=copy.call(callback); v['cache']={}
+check.call('expired preparation cannot send') {render.call(v)[:actions].empty?}
 check.call('email goes only to configured team, replies to existing Mechanic inbox') { email_action.dig('options','to') == 'team@example.com' && email_action.dig('options','reply_to') == 'example@mail.usemechanic.com' }
 check.call('customer HTML is escaped in notification') { email_action.dig('options','body').include?('&lt;script&gt;') && !email_action.dig('options','body').include?('<script>') }
 reply = copy.call(base)
@@ -39,6 +55,7 @@ result = render.call(reply)
 
 check.call('valid reply queues mutation, consumes token, then confirms') { result[:actions].map { |a| a['type'] } == %w[shopify cache email] }
 mutation = result[:actions][0]['options']
+mutation = mutation.fetch('query') if mutation.is_a?(Hash)
 check.call('mutation uses only extracted reply and binds order and digest') { mutation.include?(order['id']) && mutation.include?('digest-1') && mutation.include?('Your revised proof is ready.') && !mutation.include?('PRIVATE QUOTED CHAIN') }
 check.call('confirmation is only to merchant') { result[:actions].last.dig('options','to') == 'team@example.com' }
 check.call('actions are sequential and halt on failures') { task['perform_action_runs_in_sequence'] && task['halt_action_run_sequence_on_error'] }
@@ -49,7 +66,7 @@ check.call('actions are sequential and halt on failures') { task['perform_action
  ['wrong source', ->(v) {v['event']['source']='user'}],
  ['automatic reply', ->(v) {v['email']['headers'] << {'name'=>'Auto-Submitted','value'=>'auto-replied'}}],
  ['changed destination', ->(v) {v['options']['metafield_key__required']='another_key'}],
- ['another installed task', ->(v) {v['task']['id']='task-2'}]
+ ['another installed task', ->(v) {v['task']=Mechanic::Liquid::Drops::TaskDrop.new_with_context(ShopLiquidContext.new, Task.new(id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'))}]
 ].each do |name, change|
  v=copy.call(reply); change.call(v)
  check.call("#{name} causes no action") {render.call(v)[:actions].empty?}
@@ -68,7 +85,7 @@ check.call('manual publishing remains supported') {render.call(v)[:actions].map 
 v['input']['order_id']='not-an-id'
 check.call('invalid manual ID causes no action') {render.call(v)[:actions].empty?}
 task['subscriptions'].each do |topic|
- v=copy.call(base); v['event']={'topic'=>topic,'preview'=>true}; v['email']={}
+ v=copy.call(base); v['event']={'topic'=>topic,'preview'=>true}; v['email']={}; v['action']=callback['action']
  check.call("preview renders #{topic}") {!render.call(v)[:actions].empty?}
 end
 v=copy.call(reply); v['email']['stripped_text_reply']='x' * 5001
