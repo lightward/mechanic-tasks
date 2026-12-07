@@ -1,4 +1,5 @@
 {% comment %}
+  {{ options.team_email__email_required }}
   {{ options.metafield_namespace__required }}
   {{ options.metafield_key__required }}
   {{ options.question_event_topic__required }}
@@ -10,6 +11,53 @@
 {% assign key = options.metafield_key__required %}
 {% assign question_topic = options.question_event_topic__required %}
 {% assign is_question = false %}
+{% assign is_reply = false %}
+{% assign team_email = options.team_email__email_required | strip | downcase %}
+{% assign cache_prefix = "order-update-reply/" | append: task.id | append: "/" %}
+{% if event.preview and team_email == blank %}
+  {% assign team_email = "team@example.com" %}
+{% endif %}
+
+{% if event.topic == "mechanic/actions/perform" %}
+  {% unless action.type == "cache" and action.meta.stage == "prepare_order_reply" %}{% break %}{% endunless %}
+  {% unless action.run.ok %}
+    {% log "Reply preparation failed; no question email was queued." %}{% break %}
+  {% endunless %}
+  {% assign preparation_key = action.meta.key %}
+  {% assign pending = cache[preparation_key] %}
+  {% assign token = action.run.id %}
+  {% if event.preview %}
+    {% assign token = "12345678-1234-4234-8234-123456789abc" %}
+    {% capture sample_pending %}
+      {"order_id":"gid://shopify/Order/1234567890","order_name":"#1001","customer_id":"gid://shopify/Customer/1234567890","recipient":{{ team_email | json }},"namespace":{{ namespace | json }},"key":{{ key | json }},"digest":null,"question":"Could you change the engraving?","current_message":"Your proof is ready."}
+    {% endcapture %}
+    {% assign pending = sample_pending | parse_json %}
+  {% endif %}
+  {% if pending == blank or token == blank %}
+    {% log "Reply preparation has expired or already completed. No email was queued." %}{% break %}
+  {% endif %}
+  {% unless pending.recipient == team_email and pending.namespace == namespace and pending.key == key %}
+    {% error "The task settings changed during reply preparation. No email was queued." %}{% break %}
+  {% endunless %}
+  {% assign reply_key = cache_prefix | append: token %}
+  {% action "cache", "setex", reply_key, 604800, pending, __perform_event: false %}
+  {% action "cache", "del", preparation_key, __perform_event: false %}
+  {% assign inbox = shop.myshopify_domain | remove: ".myshopify.com" | append: "@mail.usemechanic.com" %}
+  {% capture subject %}Question about order {{ pending.order_name }} [Mechanic update {{ token }}]{% endcapture %}
+  {% capture body %}
+    <p><strong>Reply to publish an update on this customer's order page.</strong></p>
+    <p>Order {{ pending.order_name | escape }}</p>
+    <p><strong>Customer's question</strong><br>{{ pending.question | escape | newline_to_br }}</p>
+    <p><strong>Current order-page message</strong><br>{{ pending.current_message | escape | newline_to_br }}</p>
+    <p>Write only the message the customer should see above the quoted email. Remove your email signature. Your reply replaces the current message; it does not create a conversation or send the customer an email.</p>
+    <p>Reply from {{ team_email | escape }} within 7 days. Keep the subject unchanged and do not forward this email. Mechanic will email you after the update succeeds. The customer sees it when they reload their order page.</p>
+    <p><a href="https://{{ shop.myshopify_domain | escape }}/admin/orders/{{ pending.order_id | split: '/' | last }}">View order in Shopify</a></p>
+  {% endcapture %}
+  {% action "email", __perform_event: false %}
+    {"to":{{ team_email | json }},"subject":{{ subject | strip | json }},"body":{{ body | strip | json }},"reply_to":{{ inbox | json }},"from_display_name":{{ shop.name | json }}}
+  {% endaction %}
+  {% break %}
+{% endif %}
 
 {% if event.topic == "mechanic/user/form" %}
   {% assign order_id = input.order_id | strip %}
@@ -40,6 +88,56 @@
       {% break %}
     {% endunless %}
   {% endif %}
+{% elsif event.topic == "mechanic/emails/received" %}
+  {% assign is_reply = true %}
+  {% unless event.preview or event.source == "postmark" %}
+    {% break %}
+  {% endunless %}
+  {% assign token_match = email.subject | default: "" | match: "\[Mechanic update ([0-9a-f-]{36})\]" %}
+  {% assign token = token_match.captures.first %}
+  {% assign sender = email.from_full.email | strip | downcase %}
+  {% assign reply_key = cache_prefix | append: token %}
+  {% assign pending = cache[reply_key] %}
+  {% assign message = email.stripped_text_reply | strip %}
+  {% if event.preview %}
+    {% assign token = "12345678-1234-4234-8234-123456789abc" %}
+    {% assign reply_key = cache_prefix | append: token %}
+    {% assign sender = team_email %}
+    {% capture sample_pending %}
+      {"order_id":"gid://shopify/Order/1234567890","customer_id":"gid://shopify/Customer/1234567890","recipient":{{ team_email | json }},"namespace":{{ namespace | json }},"key":{{ key | json }},"digest":null}
+    {% endcapture %}
+    {% assign pending = sample_pending | parse_json %}
+    {% assign message = "Your revised proof is ready. We updated the engraving as requested." %}
+  {% endif %}
+  {% if token == blank or pending == blank or sender != pending.recipient or sender != team_email %}
+    {% log "No matching, unexpired order-update reply from the configured team inbox. No update was queued." %}
+    {% break %}
+  {% endif %}
+  {% assign automatic_reply = false %}
+  {% for header in email.headers %}
+    {% assign header_name = header.name | downcase %}
+    {% assign header_value = header.value | strip | downcase %}
+    {% if header_name == "auto-submitted" and header_value != "no" or header_name == "x-autoreply" or header_name == "x-autorespond" %}
+      {% assign automatic_reply = true %}
+      {% break %}
+    {% endif %}
+  {% endfor %}
+  {% if automatic_reply %}
+    {% log "Automatic email ignored. No order update was queued." %}
+    {% break %}
+  {% endif %}
+  {% unless pending.namespace == namespace and pending.key == key %}
+    {% error "This task's metafield settings changed after the question was sent. Publish the update using Run task instead." %}
+    {% break %}
+  {% endunless %}
+  {% assign order_gid = pending.order_id %}
+  {% assign customer_gid = pending.customer_id %}
+  {% if message == blank or message.size > 5000 or message contains "[Mechanic update " or message contains "Reply to publish an update on this" %}
+    {% action "email", __perform_event: false %}
+      {"to":{{ team_email | json }},"subject":"Your order update was not published","body":"<p>Mechanic could not isolate a reply between 1 and 5000 characters. The order page has not changed.</p><p>Reply to the original question email with a short plain-text answer above the quoted message, without your signature. You can also use Run task in Mechanic to publish your update.</p>"}
+    {% endaction %}
+    {% break %}
+  {% endif %}
 {% else %}
   {% break %}
 {% endif %}
@@ -59,8 +157,9 @@
   query {
     order(id: {{ order_gid | json }}) {
       id
+      name
       customer { id }
-      metafield(namespace: {{ namespace | json }}, key: {{ key | json }}) { type value }
+      metafield(namespace: {{ namespace | json }}, key: {{ key | json }}) { type value compareDigest }
     }
   }
 {% endcapture %}
@@ -77,24 +176,57 @@
   {% break %}
 {% endif %}
 
-{% if is_question %}
+{% if is_question or is_reply %}
   {% unless order_record.customer.id == customer_gid %}
-    {% error "The order no longer belongs to the customer who submitted this question." %}
+    {% error "The order no longer belongs to the customer who submitted this question. No update or email was queued." %}
     {% break %}
   {% endunless %}
-  {% comment %} Keep questions in the ordinary event log; never replace the customer's public update with submitted text. {% endcomment %}
-  {% log order_id: order_record.id, customer_id: customer_gid, question: message %}
+{% endif %}
+
+{% if is_question %}
+  {% if team_email == blank %}
+    {% error "Set the team email address that should receive questions and publish replies." %}
+    {% break %}
+  {% endif %}
+  {% assign pending = hash %}
+  {% assign pending["order_id"] = order_record.id %}
+  {% assign pending["order_name"] = order_record.name %}
+  {% assign pending["customer_id"] = customer_gid %}
+  {% assign pending["recipient"] = team_email %}
+  {% assign pending["namespace"] = namespace %}
+  {% assign pending["key"] = key %}
+  {% assign pending["digest"] = order_record.metafield.compareDigest %}
+  {% assign pending["question"] = message %}
+  {% assign pending["current_message"] = order_record.metafield.value %}
+  {% assign preparation_key = cache_prefix | append: "prepare/" | append: event.id %}
+  {% assign meta = hash %}
+  {% assign meta["stage"] = "prepare_order_reply" %}
+  {% assign meta["key"] = preparation_key %}
+  {% comment %} The successful cache action's private run ID supplies the reply reference; submission IDs are public. {% endcomment %}
+  {% action "cache", "setex", preparation_key, 604800, pending, __meta: meta %}
 {% else %}
   {% assign metafield_type = order_record.metafield.type | default: "multi_line_text_field" %}
   {% unless metafield_type == "multi_line_text_field" or metafield_type == "single_line_text_field" %}
     {% error "Choose a single-line or multi-line text metafield. This task will not replace another metafield type." %}
     {% break %}
   {% endunless %}
-  {% if order_record.metafield.value == message %}
-    {% log "The customer-visible message is already up to date." %}
+  {% if is_reply and order_record.metafield.compareDigest != pending.digest %}
+    {% action "email", __perform_event: false %}
+      {"to":{{ team_email | json }},"subject":"Your order update was not published","body":"<p>The order-page message changed after this question was emailed. Your reply has not replaced that newer update.</p><p>Review the latest message in Shopify or on the order page, then use Run task in Mechanic if you still want to replace it.</p>"}
+    {% endaction %}
     {% break %}
   {% endif %}
-  {% action "shopify" %}
+  {% if order_record.metafield.value == message %}
+    {% log "The customer-visible message is already up to date." %}
+    {% if is_reply %}
+      {% action "cache", "del", reply_key, __perform_event: false %}
+      {% action "email", __perform_event: false %}
+        {"to":{{ team_email | json }},"subject":"Your order update is already published","body":"<p>Your reply matches the message already on this order page. The page was left unchanged.</p>"}
+      {% endaction %}
+    {% endif %}
+    {% break %}
+  {% endif %}
+  {% action "shopify", __perform_event: false %}
     mutation {
       metafieldsSet(metafields: [{
         ownerId: {{ order_record.id | json }}
@@ -102,10 +234,19 @@
         key: {{ key | json }}
         type: {{ metafield_type | json }}
         value: {{ message | json }}
+        compareDigest: {{ order_record.metafield.compareDigest | json }}
       }]) {
         metafields { id }
         userErrors { field message code }
       }
     }
   {% endaction %}
+  {% if is_reply %}
+    {% comment %} Sequential actions halt on failure: consume the reply and confirm only after Shopify succeeds. {% endcomment %}
+    {% action "cache", "del", reply_key, __perform_event: false %}
+    {% capture confirmation %}<p>Your update is now published on order {{ order_record.name | escape }}. The customer will see it when they reload their order page.</p><blockquote>{{ message | escape | newline_to_br }}</blockquote>{% endcapture %}
+    {% action "email", __perform_event: false %}
+      {"to":{{ team_email | json }},"subject":"Your order update was published","body":{{ confirmation | json }}}
+    {% endaction %}
+  {% endif %}
 {% endif %}
