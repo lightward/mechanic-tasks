@@ -42,7 +42,7 @@ Every enabled task subscribed to the topic can run. Use a separate copy of this 
 
 Mechanic verifies customer and form visibility at submission. Any task that takes a business action should check current eligibility before making changes. Customer and order access follow Shopify’s normal permissions.
 
-See [Customer account and Order status forms](https://learn.mechanic.dev/core/forms/account-and-order-forms) for setup and visibility.
+See [Customer account and Order status forms](https://learn.mechanic.dev/core/forms-overview/account-and-order-forms) for setup and visibility.
 
 
 ## Installing this task
