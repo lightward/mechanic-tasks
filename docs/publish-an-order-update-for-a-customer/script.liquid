@@ -1,0 +1,111 @@
+{% comment %}
+  {{ options.metafield_namespace__required }}
+  {{ options.metafield_key__required }}
+  {{ options.question_event_topic__required }}
+  {{ options.order_id__userform }}
+  {{ options.message__multiline_userform }}
+{% endcomment %}
+
+{% assign namespace = options.metafield_namespace__required %}
+{% assign key = options.metafield_key__required %}
+{% assign question_topic = options.question_event_topic__required %}
+{% assign is_question = false %}
+
+{% if event.topic == "mechanic/user/form" %}
+  {% assign order_id = input.order_id | strip %}
+  {% assign message = input.message | strip %}
+  {% if event.preview %}
+    {% assign order_id = "1234567890" %}
+    {% assign message = "Your customization proof is ready. Please contact us with any changes." %}
+  {% endif %}
+  {% assign valid_id = order_id | match: "\A(?:gid://shopify/Order/)?[1-9][0-9]{0,19}\z" %}
+  {% if valid_id == nil or valid_id == false or valid_id == empty %}
+    {% error "Enter a numeric Shopify order ID or a gid://shopify/Order/... ID." %}
+    {% break %}
+  {% endif %}
+  {% assign numeric_id = order_id | remove_first: "gid://shopify/Order/" %}
+  {% assign order_gid = numeric_id | prepend: "gid://shopify/Order/" %}
+{% elsif event.topic == question_topic %}
+  {% assign is_question = true %}
+  {% assign order_gid = event.data.order.admin_graphql_api_id %}
+  {% assign customer_gid = event.data.customer.admin_graphql_api_id %}
+  {% assign message = event.data.answers.message | strip %}
+  {% if event.preview %}
+    {% assign order_gid = "gid://shopify/Order/1234567890" %}
+    {% assign customer_gid = "gid://shopify/Customer/1234567890" %}
+    {% assign message = "Could you change the engraving?" %}
+  {% else %}
+    {% unless event.source == "order_status" and event.data.form.surface == "order_status" %}
+      {% log "This task accepts questions from a Mechanic order form only." %}
+      {% break %}
+    {% endunless %}
+  {% endif %}
+{% else %}
+  {% break %}
+{% endif %}
+
+{% assign valid_namespace = namespace | match: "\A[a-zA-Z0-9_-]{2,255}\z" %}
+{% assign valid_key = key | match: "\A[a-zA-Z0-9_-]{2,255}\z" %}
+{% unless valid_namespace and valid_key %}
+  {% error "Use 2–255 letters, numbers, underscores or hyphens for the metafield namespace and key." %}
+  {% break %}
+{% endunless %}
+{% if message == blank or message.size > 5000 %}
+  {% error "Enter a message between 1 and 5000 characters." %}
+  {% break %}
+{% endif %}
+
+{% capture query %}
+  query {
+    order(id: {{ order_gid | json }}) {
+      id
+      customer { id }
+      metafield(namespace: {{ namespace | json }}, key: {{ key | json }}) { type value }
+    }
+  }
+{% endcapture %}
+{% assign result = query | shopify %}
+{% if event.preview %}
+  {% capture result_json %}
+    {"data":{"order":{"id":"gid://shopify/Order/1234567890","customer":{"id":"gid://shopify/Customer/1234567890"},"metafield":null}}}
+  {% endcapture %}
+  {% assign result = result_json | parse_json %}
+{% endif %}
+{% assign order_record = result.data.order %}
+{% if result.errors != blank or order_record == nil or order_record.customer == nil %}
+  {% error "The order or its customer could not be read. Check the order ID and Shopify access." %}
+  {% break %}
+{% endif %}
+
+{% if is_question %}
+  {% unless order_record.customer.id == customer_gid %}
+    {% error "The order no longer belongs to the customer who submitted this question." %}
+    {% break %}
+  {% endunless %}
+  {% comment %} Keep questions in the ordinary event log; never replace the customer's public update with submitted text. {% endcomment %}
+  {% log order_id: order_record.id, customer_id: customer_gid, question: message %}
+{% else %}
+  {% assign metafield_type = order_record.metafield.type | default: "multi_line_text_field" %}
+  {% unless metafield_type == "multi_line_text_field" or metafield_type == "single_line_text_field" %}
+    {% error "Choose a single-line or multi-line text metafield. This task will not replace another metafield type." %}
+    {% break %}
+  {% endunless %}
+  {% if order_record.metafield.value == message %}
+    {% log "The customer-visible message is already up to date." %}
+    {% break %}
+  {% endif %}
+  {% action "shopify" %}
+    mutation {
+      metafieldsSet(metafields: [{
+        ownerId: {{ order_record.id | json }}
+        namespace: {{ namespace | json }}
+        key: {{ key | json }}
+        type: {{ metafield_type | json }}
+        value: {{ message | json }}
+      }]) {
+        metafields { id }
+        userErrors { field message code }
+      }
+    }
+  {% endaction %}
+{% endif %}
