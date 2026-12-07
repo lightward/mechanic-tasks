@@ -2,7 +2,7 @@
 
 Tags: Metafields, Orders
 
-Publish a customer-visible message on an order, and let the customer ask a question about it using a Mechanic information block.
+Publish a message on a customer’s order page. When they ask a question, get an email and reply from your inbox to publish the next update.
 
 * View in the task library: [tasks.mechanic.dev/publish-an-order-update-for-a-customer](https://tasks.mechanic.dev/publish-an-order-update-for-a-customer)
 * Task JSON, for direct import: [task.json](../../tasks/publish-an-order-update-for-a-customer.json)
@@ -12,6 +12,7 @@ Publish a customer-visible message on an order, and let the customer ask a quest
 
 ```json
 {
+  "team_email__email_required": null,
   "metafield_namespace__required": "custom",
   "metafield_key__required": "mechanic_customer_update",
   "question_event_topic__required": "user/order_update/question",
@@ -27,34 +28,39 @@ Publish a customer-visible message on an order, and let the customer ask a quest
 ```liquid
 mechanic/user/form
 {{ options.question_event_topic__required }}
+mechanic/emails/received
 ```
 
 [Learn about event subscriptions in Mechanic](https://learn.mechanic.dev/core/tasks/subscriptions)
 
 ## Documentation
 
-Publish a customer-visible message on an order, and let the customer ask a question about it using a Mechanic information block.
+Publish a message on a customer’s order page. When they ask a question, get an email and reply from your inbox to publish the next update.
 
 ## Set up
 
-1. In Forms → Order status, use **Order update and question**. It reads the order text metafield `custom.mechanic_customer_update` and opens a short question form.
-2. Add this task and use the same metafield namespace/key and question event topic (`user/order_update/question`). Enable the task and approve its Shopify access. No email approval is needed.
-3. Publish the form and add it to the order page in Shopify’s checkout and accounts editor. Copy its Form ID into the block. You can also use a named order action.
-4. Run this task in Mechanic. Enter the numeric Shopify order ID (not its order number) and the message the customer should see. Wait for its Shopify action to succeed, then reopen or refresh that customer’s order page.
+1. In Forms → Order status, choose **Order update and question**. It displays the order text metafield `custom.mechanic_customer_update` and opens a short question form.
+2. Add this task. Set **Team email** to the inbox that will receive questions and send replies. Keep the metafield namespace/key and question event topic matched to the form (`user/order_update/question` by default). Enable the task, approve its requested Shopify access, and make sure your shop is approved to send email.
+3. Publish the form and add it in Shopify’s checkout and accounts editor. Copy its Form ID into the block. The customer must be signed in and own the order.
+4. Run the task once with a numeric Shopify order ID (not its order number) and an initial message, such as “Your proof is ready. Let us know if you’d like any changes.” The block appears once that message is saved. Any task or integration can also write this metafield to display an update.
 
-The block stays hidden until the metafield contains text. The customer must be signed in and own the order. Write only information intended for that customer to read. The task updates the chosen metafield; it does not send an email, change fulfillment, or modify order pricing.
+## Answer a question from your inbox
 
-## Customer questions
+The customer’s question triggers an email to **Team email**. Hit Reply from that same address, write the update above the quoted email, remove your signature, and send. Keep the subject unchanged. Your reply replaces the current order-page message. Mechanic emails you after Shopify saves it; the customer sees the new message when they reload or reopen the page.
 
-Questions create ordinary events on the configured topic. This task checks that the order still belongs to the submitting customer and logs the question in its task run. Review it in Mechanic, then run the task again to publish a revised message. Questions do not overwrite the public message. Subscribe another task to the same topic to notify your team or send the request to another service.
+Each question email accepts one reply within seven days. Do not forward it: it contains the reference that allows that update. Replies from a different address, automatic responses, expired references, or replies for an order whose customer has changed are ignored or rejected. If someone has updated the message since the question was emailed, your reply will not overwrite their newer update; review it and use **Run task** to publish a replacement.
 
-Updates run asynchronously. The page reads the latest stored message when it loads; it does not wait for task execution or refresh automatically. This starter keeps one current message, not a conversation or request-history interface.
+Mechanic uses the email provider’s extracted plain-text reply. If it is missing, too long, or still contains this starter’s quoted instructions, the task leaves the page unchanged and emails your team. Extraction is best-effort; remove your signature and write only text intended for the customer. Attachments are not published. If an update fails, check the task’s event and action results; no success email is sent until Shopify accepts it.
+
+This starter keeps **one current update**, not a conversation history. It does not email the customer, change fulfillment, or change order pricing. Questions never replace the displayed message. Tasks run asynchronously; the form confirmation means the question was received, not answered.
 
 ## Test the workflow
 
-Use a test order with a customer. Publish “Your proof is ready,” check the page, submit a question, verify the ordinary event/task log, then publish “Your revised proof is ready” and refresh. Check another customer cannot read the first customer’s order. Remove the metafield value to hide the block. Existing metafield definitions must use single-line or multi-line text; the task preserves that type.
+Use a test order and your own team inbox. Publish an initial message, submit a question from that customer’s order page, reply to the email, and refresh the page after receiving the success email. Check that only your answer appears. Check that a later reply to the same question does not replace it, and that another customer cannot read the order. Remove the metafield value to hide the block.
 
-See [Customer account and order information](https://learn.mechanic.dev/core/forms-overview/account-information) for the full setup guide.
+Existing metafield definitions must use single-line or multi-line text. The task preserves that type; use multi-line text for replies containing paragraphs. Keep **Run actions in sequence** and **Halt action runs on error** enabled: reply details must be saved before sending a question email, and publishing must succeed before sending confirmation.
+
+See [Customer account and order information](https://learn.mechanic.dev/core/forms-overview/account-information) for block setup and other ways to update the displayed content.
 
 
 ## Installing this task
