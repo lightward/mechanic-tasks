@@ -1,0 +1,240 @@
+{% comment %}
+  {{ options.discount_code__required }}
+  {{ options.budget__number_required }}
+  {{ options.email_recipients__email_array_required }}
+  {{ options.alert_at_percent__number_required }}
+  {{ options.pause_at_percent__number_required }}
+  {{ options.deactivate_at_threshold__boolean }}
+  {{ options.mechanic_function_id }}
+{% endcomment %}
+
+{% assign code = options.discount_code__required | strip | upcase %}
+{% assign function_id = options.mechanic_function_id | strip | downcase %}
+{% assign budget = options.budget__number_required | plus: 0 %}
+{% assign warning = options.alert_at_percent__number_required | plus: 0 %}
+{% assign stop = options.pause_at_percent__number_required | plus: 0 %}
+{% assign recipients = options.email_recipients__email_array_required %}
+{% assign check = true %}
+
+{% if event.topic == "mechanic/actions/perform" %}
+  {% if event.preview %}
+    {% action "cache", "setex", "discount-budget:example", 86400, true %}
+  {% elsif action.type == "email" and action.run.ok and action.meta.budget_alert_key != blank %}
+    {% action "cache", "setex", action.meta.budget_alert_key, 86400, true %}
+  {% endif %}
+  {% break %}
+{% endif %}
+
+{% if event.preview %}
+  {% assign code = code | default: "EXAMPLE" %}
+  {% if budget <= 0 %}{% assign budget = 100 %}{% endif %}
+  {% if recipients == blank %}{% assign recipients = "team@example.com" | split: "," %}{% endif %}
+  {% if function_id == blank %}{% assign function_id = "11111111-1111-4111-8111-111111111111" %}{% endif %}
+{% elsif event.topic == "shopify/orders/create" %}
+  {% assign check = false %}
+  {% for entry in order.discount_codes %}
+    {% assign used = entry.code | upcase %}
+    {% if used == code and order.test != true %}
+      {% assign check = true %}
+    {% endif %}
+  {% endfor %}
+{% endif %}
+
+{% assign valid_code = code | match: "\A[A-Z0-9_-]{1,64}\z" %}
+{% if valid_code == nil or budget <= 0 or warning <= 0 or warning >= stop or stop > 100 or recipients == blank %}
+  {% error "Enter a simple discount code, positive budget, recipient and increasing thresholds up to 100%." %}
+{% elsif check %}
+  {% capture lookup %}
+    query {
+      codeDiscountNodeByCode(code: {{ code | json }}) {
+        id
+        configuration: metafield(namespace: "$app:mechanic-functions", key: "configuration") { jsonValue }
+        codeDiscount {
+          __typename
+          ... on DiscountCodeApp { startsAt status codes(first: 2) { nodes { code } } }
+          ... on DiscountCodeBasic { startsAt status codes(first: 2) { nodes { code } } }
+        }
+      }
+    }
+  {% endcapture %}
+  {% assign lookup_result = lookup | shopify %}
+  {% assign node = lookup_result.data.codeDiscountNodeByCode %}
+  {% if event.preview %}
+    {% capture sample %}
+      {
+        "id": "gid://shopify/DiscountCodeNode/123",
+        "configuration": {"jsonValue": {"manager":"mechanic-functions-v1","draftId":{{ function_id | json }}}},
+        "codeDiscount": {"__typename":"DiscountCodeApp","startsAt":{{ "now" | date: "%Y-%m-%dT%H:%M:%SZ" | json }},"status":"ACTIVE","codes":{"nodes":[{"code":{{ code | json }}}]}}
+      }
+    {% endcapture %}
+    {% assign node = sample | parse_json %}
+  {% endif %}
+
+  {% assign campaign = node.codeDiscount %}
+  {% assign owner = node.configuration.jsonValue %}
+  {% assign current_code = campaign.codes.nodes.first.code | upcase %}
+  {% assign cutoff = "now" | date: "%s" | minus: 5097600 %}
+  {% assign start = campaign.startsAt | date: "%s" | plus: 0 %}
+  {% if node == nil and function_id != blank %}
+    {% log "No discount found. Publish the Function and check the code before relying on the budget." %}
+  {% elsif node.id == blank or campaign.codes.nodes.size != 1 or current_code != code %}
+    {% error "Choose a supported discount with exactly one code." %}
+  {% elsif function_id != blank and campaign.__typename != "DiscountCodeApp" %}
+    {% error "This code no longer belongs to the selected Function." %}
+  {% elsif campaign.__typename == "DiscountCodeApp" and function_id == blank %}
+    {% error "Connect this task to its Mechanic Function before monitoring an app discount." %}
+  {% elsif function_id != blank and owner.draftId != function_id %}
+    {% error "Could not verify the Function for this code. Review the connection and Shopify access." %}
+  {% elsif function_id != blank and owner.manager != "mechanic-functions-v1" %}
+    {% error "Could not verify the Mechanic discount." %}
+  {% elsif campaign.status != "ACTIVE" %}
+    {% log status: campaign.status, code: code %}
+  {% elsif start < cutoff %}
+    {% error "This promotion exceeds the supported 59-day window. Review its spending in Shopify." %}
+  {% else %}
+    {% capture search %}discount_code:{{ code | json }} created_at:>={{ campaign.startsAt | json }}{% endcapture %}
+    {% assign cursor = nil %}
+    {% assign extra_pages = 0 %}
+    {% assign spent = 0 %}
+    {% assign incomplete = false %}
+    {% assign currency = nil %}
+    {% for page in (1..50) %}
+      {% capture query %}
+        query {
+          orders(first: 5, after: {{ cursor | json }}, query: {{ search | json }}) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              id cancelledAt test
+              lineItems(first: 25) {
+                pageInfo { hasNextPage endCursor }
+                nodes { discountAllocations {
+                  allocatedAmountSet { shopMoney { amount currencyCode } }
+                  discountApplication { ... on DiscountCodeApplication { code } }
+                } }
+              }
+              shippingLines(first: 3) {
+                pageInfo { hasNextPage endCursor }
+                nodes { discountAllocations {
+                  allocatedAmountSet { shopMoney { amount currencyCode } }
+                  discountApplication { ... on DiscountCodeApplication { code } }
+                } }
+              }
+            }
+          }
+        }
+      {% endcapture %}
+      {% assign result = query | shopify %}
+      {% assign orders = result.data.orders %}
+      {% if event.preview %}
+        {% capture example %}
+          {"pageInfo":{"hasNextPage":false},"nodes":[{"id":"gid://shopify/Order/123","test":false,"lineItems":{"pageInfo":{"hasNextPage":false},"nodes":[{"discountAllocations":[{"allocatedAmountSet":{"shopMoney":{"amount":{{ budget | json }},"currencyCode":"USD"}},"discountApplication":{"code":{{ code | json }}}}]}]},"shippingLines":{"pageInfo":{"hasNextPage":false},"nodes":[]}}]}
+        {% endcapture %}
+        {% assign orders = example | parse_json %}
+      {% endif %}
+      {% if orders.nodes == nil or orders.pageInfo.hasNextPage == nil %}
+        {% assign incomplete = true %}
+        {% break %}
+      {% endif %}
+      {% for purchase in orders.nodes %}
+        {% if purchase.test or purchase.cancelledAt %}{% continue %}{% endif %}
+        {% assign lines = array %}
+        {% assign connections = "lineItems,shippingLines" | split: "," %}
+        {% for connection in connections %}
+          {% assign batch = purchase[connection] %}
+          {% for part in (1..21) %}
+            {% if batch.nodes == nil or batch.pageInfo.hasNextPage == nil %}
+              {% assign incomplete = true %}
+              {% break %}
+            {% endif %}
+            {% assign lines = lines | concat: batch.nodes %}
+            {% unless batch.pageInfo.hasNextPage %}{% break %}{% endunless %}
+            {% if batch.pageInfo.endCursor == blank or extra_pages >= 20 or purchase.id == blank %}
+              {% assign incomplete = true %}
+              {% break %}
+            {% endif %}
+            {% assign extra_pages = extra_pages | plus: 1 %}
+            {% capture more_query %}
+              query {
+                order(id: {{ purchase.id | json }}) {
+                  more: {{ connection }}(first: 50, after: {{ batch.pageInfo.endCursor | json }}) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes { discountAllocations {
+                      allocatedAmountSet { shopMoney { amount currencyCode } }
+                      discountApplication { ... on DiscountCodeApplication { code } }
+                    } }
+                  }
+                }
+              }
+            {% endcapture %}
+            {% assign more_result = more_query | shopify %}
+            {% assign batch = more_result.data.order.more %}
+          {% endfor %}
+          {% if incomplete %}{% break %}{% endif %}
+        {% endfor %}
+        {% if incomplete %}{% break %}{% endif %}
+        {% for line in lines %}
+          {% for allocation in line.discountAllocations %}
+            {% assign applied = allocation.discountApplication.code | upcase %}
+            {% if applied == code %}
+              {% assign money = allocation.allocatedAmountSet.shopMoney %}
+              {% assign currency = currency | default: money.currencyCode %}
+              {% if currency == blank or currency != money.currencyCode or money.amount == blank %}
+                {% assign incomplete = true %}
+              {% endif %}
+              {% assign spent = spent | plus: money.amount %}
+            {% endif %}
+          {% endfor %}
+        {% endfor %}
+      {% endfor %}
+      {% if incomplete or orders.pageInfo.hasNextPage == false %}{% break %}{% endif %}
+      {% assign cursor = orders.pageInfo.endCursor %}
+      {% if cursor == blank or forloop.last %}
+        {% assign incomplete = true %}
+        {% break %}
+      {% endif %}
+    {% endfor %}
+
+    {% if incomplete %}
+      {% error "The order scan was incomplete. Check the campaign in Shopify. No pause was requested." %}
+    {% else %}
+      {% assign percentage = spent | times: 100.0 | divided_by: budget %}
+      {% log code: code, spend: spent, budget: budget, currency: currency, percent: percentage %}
+      {% assign level = nil %}
+      {% if percentage >= stop %}
+        {% assign level = stop %}
+      {% elsif percentage >= warning %}
+        {% assign level = warning %}
+      {% endif %}
+      {% if level %}
+        {% assign pause = false %}
+        {% if level == stop %}
+          {% if options.deactivate_at_threshold__boolean %}
+            {% assign pause = true %}
+            {% action "shopify" %}
+              mutation {
+                discountCodeDeactivate(id: {{ node.id | json }}) {
+                  codeDiscountNode { id }
+                  userErrors { field message }
+                }
+              }
+            {% endaction %}
+          {% endif %}
+        {% endif %}
+        {% capture key %}discount-budget:{{ task.id }}:{{ node.id }}:{{ start }}:{{ budget }}:{{ level }}:{{ pause }}{% endcapture %}
+        {% for recipient in recipients %}
+          {% assign recipient_key = key | append: ":" | append: recipient | sha256 %}
+          {% if event.preview or cache[recipient_key] == blank %}
+            {% capture subject %}{{ code }} reached {{ level }}% of its discount budget{% endcapture %}
+            {% capture body %}
+              {{ code }} has used {{ spent }} of {{ budget }} {{ currency }}.
+              {% if pause %}Mechanic requested a pause. Confirm that the discount is inactive in Shopify.{% else %}Review the promotion in Shopify. No pause was requested.{% endif %}
+            {% endcapture %}
+            {% assign meta = hash %}
+            {% assign meta["budget_alert_key"] = recipient_key %}
+            {% action "email", to: recipient, subject: subject, body: body, __meta: meta %}
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+    {% endif %}
+  {% endif %}
+{% endif %}
