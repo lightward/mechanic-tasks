@@ -3,7 +3,7 @@ require 'json'
 # Run from a configured mechanic-api checkout: bundle exec ruby /path/to/this/file.rb
 # Shopify reads are stubbed; emitted actions are inspected, never performed.
 require File.expand_path('config/environment', Dir.pwd)
-task_path = File.expand_path('../tasks/publish-an-order-update-for-a-customer.json', __dir__)
+task_path = File.expand_path('publish-an-order-update-for-a-customer.json', __dir__)
 task = JSON.parse(File.read(task_path))
 module OfflineOrderRead
   def shopify(query)

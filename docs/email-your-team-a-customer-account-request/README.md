@@ -36,7 +36,7 @@ Email your team a signed-in customer’s contact details and form answers for re
 3. Enable the task and approve requested Shopify and email access. Publish the form, then follow its Placement instructions to add it in Shopify’s checkout and accounts editor.
 4. Submit as a test customer. Check the event, task run, and team inbox.
 
-The task emails your team, not the customer. It does not approve accounts, change orders, issue refunds, or promise a response time. Customize the task to connect your own support system, CRM, or other API. Form confirmation means the request was received; tasks run in the background.
+The task sends one notification to your team. Reply in your inbox to email the customer at the address on their Shopify profile. If Shopify has no email for them, the notification says so and replies go to the shop’s contact address. Replies never appear on the account or order page. It does not approve accounts, change orders, issue refunds, or promise a response time. Customize the task to connect your own support system, CRM, or other API. Form confirmation means the request was received; tasks run in the background.
 
 Every enabled task subscribed to the topic can run. Use a separate copy of this task and a different topic for a separate workflow, or share one topic when the same tasks should handle several forms. Installing the task does not create a form. Re-running an event may send another email.
 
