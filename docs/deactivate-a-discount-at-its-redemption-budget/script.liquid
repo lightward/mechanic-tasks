@@ -1,0 +1,786 @@
+{% comment %}
+  -- Totals discount value via ShopifyQL, filtered by the discount's numeric node ID, excluding canceled orders and starting from the configured budget start date.
+  -- Keeps light state (totals and warning/deactivation markers) in the discount's `mechanic.discount_budget` metafield.
+  -- Deactivation is two-pass: the main run queues the deactivate mutation, and the mechanic/actions/perform pass checks the result before tagging, saving final state, and sending the email.
+  -- Frequency option repeated here so it will come first in task options
+  {{ options.run_frequency__select_o1_daily_o2_hourly_o3_10_minutes }}
+{% endcomment %}
+
+{% permissions %}
+  read_discounts
+  read_reports
+  write_discounts
+{% endpermissions %}
+
+{% assign discount_type = options.discount_type__select_o1_code_o2_automatic %}
+{% assign discount_code = options.discount_code | strip %}
+{% assign automatic_discount_title = options.automatic_discount_title | strip %}
+{% assign discount_budget = options.discount_budget__number_required | times: 1 %}
+{% assign budget_start_date = options.budget_start_date__date %}
+{% assign deactivate_at_percent = options.deactivate_at_percent_of_budget__number_required | times: 1 %}
+{% assign warning_at_percent = options.warning_at_percent_of_budget__number | times: 1 %}
+{% assign notification_email_recipients = options.notification_email_recipients__email_array_required %}
+{% assign watched_tag = options.watched_tag | strip %}
+{% assign exhausted_tag = options.exhausted_tag | strip %}
+{% assign allow_deactivating_app_owned_discounts = options.allow_deactivating_app_owned_discounts__boolean %}
+{% assign warning_email_subject = options.warning_email_subject__required %}
+{% assign warning_email_body = options.warning_email_body__multiline_required %}
+{% assign deactivation_email_subject = options.deactivation_email_subject__required %}
+{% assign deactivation_email_body = options.deactivation_email_body__multiline_required %}
+{% assign budget_cents = discount_budget | times: 100 | round %}
+{% assign deactivation_threshold_cents = budget_cents | times: deactivate_at_percent | divided_by: 100.0 | round %}
+{% assign warning_threshold_cents = 0 %}
+
+{% if warning_at_percent > 0 %}
+  {% assign warning_threshold_cents = budget_cents | times: warning_at_percent | divided_by: 100.0 | round %}
+{% endif %}
+
+{% if discount_type == "code" %}
+  {% if discount_code == blank %}
+    {% error "Enter the discount code this task should watch." %}
+  {% endif %}
+{% elsif discount_type == "automatic" %}
+  {% if automatic_discount_title == blank %}
+    {% error "Enter the exact title of the automatic discount this task should watch." %}
+  {% endif %}
+{% else %}
+  {% error "Choose whether this task should watch a discount code or an automatic discount." %}
+{% endif %}
+
+{% if discount_budget <= 0 %}
+  {% error "'Discount budget' must be greater than zero." %}
+{% endif %}
+
+{% if deactivate_at_percent <= 0 or deactivate_at_percent > 100 %}
+  {% error "'Deactivate at percent of budget' must be greater than 0 and no more than 100." %}
+{% endif %}
+
+{% if warning_at_percent < 0 or warning_at_percent > 100 %}
+  {% error "'Warning at percent of budget' must be between 0 and 100. Enter 0 to turn off the warning email." %}
+{% elsif warning_at_percent > 0 and warning_at_percent >= deactivate_at_percent %}
+  {% error "'Warning at percent of budget' must be lower than 'Deactivate at percent of budget'." %}
+{% endif %}
+
+{% if notification_email_recipients == blank %}
+  {% error "Enter at least one email address to notify." %}
+{% endif %}
+
+{% if event.topic contains "mechanic/scheduler/" or event.topic == "mechanic/user/trigger" %}
+  {% comment %}
+    -- resolve the configured discount node and read its saved state
+  {% endcomment %}
+  {% if discount_type == "code" %}
+    {% capture query %}
+      query {
+        codeDiscountNodeByCode(code: {{ discount_code | json }}) {
+          id
+          metafield(namespace: "mechanic", key: "discount_budget") {
+            value
+          }
+          codeDiscount {
+            __typename
+            ... on DiscountCodeBasic {
+              title
+              status
+              startsAt
+              endsAt
+              tags
+            }
+            ... on DiscountCodeBxgy {
+              title
+              status
+              startsAt
+              endsAt
+              tags
+            }
+            ... on DiscountCodeFreeShipping {
+              title
+              status
+              startsAt
+              endsAt
+              tags
+            }
+            ... on DiscountCodeApp {
+              title
+              status
+              startsAt
+              endsAt
+              tags
+            }
+          }
+        }
+      }
+    {% endcapture %}
+
+    {% assign result = query | shopify %}
+
+    {% if event.preview %}
+      {% capture result_json %}
+        {
+          "data": {
+            "codeDiscountNodeByCode": {
+              "id": "gid://shopify/DiscountCodeNode/1234567890",
+              "metafield": null,
+              "codeDiscount": {
+                "__typename": "DiscountCodeBasic",
+                "title": "SAVE10",
+                "status": "ACTIVE",
+                "startsAt": "2026-01-01T00:00:00Z",
+                "endsAt": null,
+                "tags": []
+              }
+            }
+          }
+        }
+      {% endcapture %}
+
+      {% assign result = result_json | parse_json %}
+    {% endif %}
+
+    {% assign discount_node = result.data.codeDiscountNodeByCode %}
+  {% else %}
+    {% capture search_query %}
+      method:automatic title:{{ automatic_discount_title | json }}
+    {% endcapture %}
+
+    {% assign search_query = search_query | strip %}
+
+    {% capture query %}
+      query {
+        discountNodes(first: 10, query: {{ search_query | json }}) {
+          nodes {
+            id
+            metafield(namespace: "mechanic", key: "discount_budget") {
+              value
+            }
+            discount {
+              __typename
+              ... on DiscountAutomaticBasic {
+                title
+                status
+                startsAt
+                endsAt
+                tags
+              }
+              ... on DiscountAutomaticBxgy {
+                title
+                status
+                startsAt
+                endsAt
+                tags
+              }
+              ... on DiscountAutomaticFreeShipping {
+                title
+                status
+                startsAt
+                endsAt
+                tags
+              }
+              ... on DiscountAutomaticApp {
+                title
+                status
+                startsAt
+                endsAt
+                tags
+              }
+            }
+          }
+        }
+      }
+    {% endcapture %}
+
+    {% assign result = query | shopify %}
+
+    {% if event.preview %}
+      {% capture result_json %}
+        {
+          "data": {
+            "discountNodes": {
+              "nodes": [
+                {
+                  "id": "gid://shopify/DiscountAutomaticNode/1234567890",
+                  "metafield": null,
+                  "discount": {
+                    "__typename": "DiscountAutomaticBasic",
+                    "title": {{ automatic_discount_title | default: "AUTOMATIC10" | json }},
+                    "status": "ACTIVE",
+                    "startsAt": "2026-01-01T00:00:00Z",
+                    "endsAt": null,
+                    "tags": []
+                  }
+                }
+              ]
+            }
+          }
+        }
+      {% endcapture %}
+
+      {% assign result = result_json | parse_json %}
+    {% endif %}
+
+    {% assign watched_title_downcase = automatic_discount_title | downcase %}
+    {% assign matching_discount_nodes = array %}
+
+    {% for candidate_discount_node in result.data.discountNodes.nodes %}
+      {% assign candidate_title_downcase = candidate_discount_node.discount.title | downcase %}
+
+      {% if candidate_title_downcase == watched_title_downcase %}
+        {% assign matching_discount_nodes = matching_discount_nodes | push: candidate_discount_node %}
+      {% endif %}
+    {% endfor %}
+
+    {% if matching_discount_nodes.size > 1 %}
+      {% log message: "Multiple automatic discounts match this title; using the first active one.", matching_count: matching_discount_nodes.size %}
+    {% endif %}
+
+    {% assign discount_node = nil %}
+
+    {% for candidate_discount_node in matching_discount_nodes %}
+      {% if discount_node == nil and candidate_discount_node.discount.status == "ACTIVE" %}
+        {% assign discount_node = candidate_discount_node %}
+        {% break %}
+      {% endif %}
+    {% endfor %}
+
+    {% if discount_node == nil and matching_discount_nodes.size > 0 %}
+      {% assign discount_node = matching_discount_nodes.first %}
+    {% endif %}
+  {% endif %}
+
+  {% if discount_node == blank %}
+    {% log message: "No matching discount found; nothing to do.", discount_type: discount_type %}
+    {% break %}
+  {% endif %}
+
+  {% assign discount = discount_node.discount %}
+
+  {% if discount == blank %}
+    {% assign discount = discount_node.codeDiscount %}
+  {% endif %}
+
+  {% assign discount_name = discount.title %}
+  {% assign discount_status = discount.status %}
+  {% assign discount_typename = discount.__typename %}
+  {% assign discount_tags = discount.tags | default: array %}
+  {% assign discount_code_placeholder = discount_code %}
+  {% assign is_app_owned = false %}
+
+  {% if discount_type == "automatic" %}
+    {% assign discount_code_placeholder = discount_name %}
+  {% endif %}
+
+  {% if discount_typename == "DiscountCodeApp" or discount_typename == "DiscountAutomaticApp" %}
+    {% assign is_app_owned = true %}
+  {% endif %}
+
+  {% assign state = hash %}
+
+  {% if discount_node.metafield.value != blank %}
+    {% assign state = discount_node.metafield.value | parse_json %}
+  {% endif %}
+
+  {% if state.exhausted_at != blank %}
+    {% log message: "This discount's budget was already exhausted by this task; skipping.", discount_name: discount_name %}
+    {% break %}
+  {% endif %}
+
+  {% if state.exhaustion_requested_at != blank %}
+    {% log message: "Deactivation was already requested for this discount; skipping this check.", discount_name: discount_name %}
+    {% break %}
+  {% endif %}
+
+  {% unless discount_status == "ACTIVE" %}
+    {% log message: "This discount is not active; skipping this check.", discount_name: discount_name, status: discount_status %}
+    {% break %}
+  {% endunless %}
+
+  {% comment %}
+    -- start date: explicit option first, otherwise the discount's own start date.
+    -- Some discounts (notably app/Function discounts) have no usable startsAt.
+  {% endcomment %}
+  {% assign start_date = budget_start_date %}
+  {% assign start_date_source = "option" %}
+
+  {% if start_date == blank %}
+    {% assign start_date_source = "discount_start" %}
+    {% assign starts_at = discount.startsAt %}
+
+    {% if starts_at != blank %}
+      {% assign start_date = starts_at | date: "%Y-%m-%d" %}
+    {% endif %}
+  {% endif %}
+
+  {% if start_date == blank %}
+    {% error "This discount has no start date the task can use. Set the 'Budget start date' option to choose when the budget starts counting." %}
+  {% endif %}
+
+  {% log message: "Counting discount use from this start date.", start_date: start_date, start_date_source: start_date_source %}
+
+  {% comment %}
+    -- ShopifyQL discounts schema, filtered to this discount's numeric discount_id.
+    -- applied_discounts is negative in the response and is made positive below.
+  {% endcomment %}
+  {% assign discount_numeric_id = discount_node.id | split: "/" | last %}
+
+  {% capture shopifyql_query %}
+    FROM discounts SHOW applied_discounts, discounted_orders WHERE discount_id = {{ discount_numeric_id }} AND is_canceled_order = false SINCE {{ start_date }} UNTIL now
+  {% endcapture %}
+
+  {% assign shopifyql_query = shopifyql_query | strip %}
+
+  {% capture query %}
+    query {
+      shopifyqlQuery(query: {{ shopifyql_query | json }}) {
+        tableData {
+          columns {
+            name
+            dataType
+            displayName
+          }
+          rows
+        }
+        parseErrors
+      }
+    }
+  {% endcapture %}
+
+  {% assign result = query | shopify %}
+
+  {% if event.preview %}
+    {% assign preview_applied_discounts = discount_budget | times: -1.1 | round: 2 %}
+    {% capture result_json %}
+      {
+        "data": {
+          "shopifyqlQuery": {
+            "tableData": {
+              "columns": [
+                {
+                  "name": "applied_discounts",
+                  "dataType": "MONEY",
+                  "displayName": "Applied discounts"
+                },
+                {
+                  "name": "discounted_orders",
+                  "dataType": "INTEGER",
+                  "displayName": "Discounted orders"
+                }
+              ],
+              "rows": [
+                {
+                  "applied_discounts": "{{ preview_applied_discounts }}",
+                  "discounted_orders": "4"
+                }
+              ]
+            },
+            "parseErrors": []
+          }
+        }
+      }
+    {% endcapture %}
+
+    {% assign result = result_json | parse_json %}
+  {% endif %}
+
+  {% assign shopifyql_result = result.data.shopifyqlQuery %}
+
+  {% if shopifyql_result == blank %}
+    {% log result: result %}
+    {% error "Shopify did not return the discount use report. See the task run details for more." %}
+  {% endif %}
+
+  {% if shopifyql_result.parseErrors.size > 0 %}
+    {% log parse_errors: shopifyql_result.parseErrors %}
+    {% error "Shopify could not run the discount use report. See the task run details for more." %}
+  {% endif %}
+
+  {% assign redeemed_raw = "0" %}
+  {% assign discounted_orders = 0 %}
+
+  {% if shopifyql_result.tableData.rows.size > 0 %}
+    {% assign row = shopifyql_result.tableData.rows.first %}
+    {% assign redeemed_raw = row.applied_discounts %}
+    {% assign discounted_orders = row.discounted_orders | times: 1 %}
+  {% endif %}
+
+  {% assign redeemed_value = redeemed_raw | times: 1 %}
+
+  {% if redeemed_value < 0 %}
+    {% assign redeemed_value = redeemed_value | times: -1 %}
+  {% endif %}
+
+  {% assign redeemed_cents = redeemed_value | times: 100 | round %}
+  {% assign redeemed_amount = redeemed_value | round: 2 %}
+  {% assign now_text = "now" | date: "%Y-%m-%d %H:%M %Z" %}
+  {% assign state["checked_at"] = now_text %}
+  {% assign state["start_date"] = start_date %}
+  {% assign state["redeemed_amount"] = redeemed_amount %}
+  {% assign state["order_count"] = discounted_orders %}
+  {% assign deactivation_requested = false %}
+  {% assign warning_email_needed = false %}
+  {% assign app_owned_notice_needed = false %}
+
+  {% if watched_tag != blank %}
+    {% unless discount_tags contains watched_tag %}
+      {% action "shopify", __perform_event: false %}
+        mutation {
+          tagsAdd(id: {{ discount_node.id | json }}, tags: [{{ watched_tag | json }}]) {
+            node {
+              id
+            }
+            userErrors {
+              field
+              message
+            }
+          }
+        }
+      {% endaction %}
+    {% endunless %}
+  {% endif %}
+
+  {% if redeemed_cents >= deactivation_threshold_cents %}
+    {% if is_app_owned and allow_deactivating_app_owned_discounts != true %}
+      {% if state.notice_sent_at == blank %}
+        {% assign state["notice_sent_at"] = now_text %}
+        {% assign app_owned_notice_needed = true %}
+        {% log message: "Discount reached its budget, but is app-owned and deactivation is not allowed by task settings.", discount_name: discount_name %}
+      {% else %}
+        {% log message: "Discount is still over budget; app-owned notice was already sent.", discount_name: discount_name %}
+      {% endif %}
+    {% else %}
+      {% assign state["exhaustion_requested_at"] = now_text %}
+      {% assign deactivation_requested = true %}
+      {% log message: "Discount reached its budget; deactivation requested.", discount_name: discount_name, redeemed_cents: redeemed_cents, threshold_cents: deactivation_threshold_cents %}
+    {% endif %}
+  {% elsif warning_at_percent > 0 and redeemed_cents >= warning_threshold_cents %}
+    {% if state.warned_at == blank %}
+      {% assign state["warned_at"] = now_text %}
+      {% assign warning_email_needed = true %}
+      {% log message: "Discount crossed the warning threshold; sending warning.", discount_name: discount_name, redeemed_cents: redeemed_cents, warning_threshold_cents: warning_threshold_cents %}
+    {% else %}
+      {% log message: "Discount remains above the warning threshold; warning already sent.", discount_name: discount_name %}
+    {% endif %}
+  {% else %}
+    {% if state.warned_at != blank %}
+      {% assign state["warned_at"] = "" %}
+      {% log message: "Discount use dropped below the warning threshold; clearing the warning marker.", discount_name: discount_name %}
+    {% endif %}
+
+    {% log message: "Discount use is below all thresholds; no action needed.", discount_name: discount_name, redeemed_cents: redeemed_cents %}
+  {% endif %}
+
+  {% action "shopify", __perform_event: false %}
+    mutation {
+      metafieldsSet(metafields: [{
+        ownerId: {{ discount_node.id | json }},
+        namespace: "mechanic",
+        key: "discount_budget",
+        type: "json",
+        value: {{ state | json | json }}
+      }]) {
+        metafields {
+          id
+          key
+        }
+        userErrors {
+          field
+          message
+        }
+      }
+    }
+  {% endaction %}
+
+  {% assign budget_display = budget_cents | money_with_currency %}
+  {% assign redeemed_display = redeemed_cents | money_with_currency %}
+  {% assign remaining_cents = budget_cents | minus: redeemed_cents %}
+
+  {% if remaining_cents < 0 %}
+    {% assign remaining_cents = 0 %}
+  {% endif %}
+
+  {% assign remaining_display = remaining_cents | money_with_currency %}
+  {% assign percent_used = redeemed_cents | times: 100.0 | divided_by: budget_cents | round: 1 %}
+
+  {% if deactivation_requested %}
+    {% assign meta = hash %}
+    {% assign meta["discount_node_id"] = discount_node.id %}
+    {% assign meta["discount_name"] = discount_name %}
+    {% assign meta["discount_code"] = discount_code_placeholder %}
+    {% assign meta["start_date"] = start_date %}
+    {% assign meta["redeemed_amount"] = redeemed_amount %}
+    {% assign meta["order_count"] = discounted_orders %}
+    {% assign meta["state"] = state %}
+
+    {% if discount_type == "automatic" %}
+      {% assign meta["api_action"] = "discountAutomaticDeactivate" %}
+
+      {% action "shopify", __meta: meta %}
+        mutation {
+          discountAutomaticDeactivate(id: {{ discount_node.id | json }}) {
+            automaticDiscountNode {
+              id
+            }
+            userErrors {
+              field
+              message
+            }
+          }
+        }
+      {% endaction %}
+    {% else %}
+      {% assign meta["api_action"] = "discountCodeDeactivate" %}
+
+      {% action "shopify", __meta: meta %}
+        mutation {
+          discountCodeDeactivate(id: {{ discount_node.id | json }}) {
+            codeDiscountNode {
+              id
+            }
+            userErrors {
+              field
+              message
+            }
+          }
+        }
+      {% endaction %}
+    {% endif %}
+  {% endif %}
+
+  {% if warning_email_needed %}
+    {% assign email_subject = warning_email_subject | replace: "DISCOUNT_NAME", discount_name | replace: "DISCOUNT_CODE", discount_code_placeholder | replace: "BUDGET_AMOUNT", budget_display | replace: "REDEEMED_AMOUNT", redeemed_display | replace: "REMAINING_AMOUNT", remaining_display | replace: "PERCENT_USED", percent_used | replace: "ORDER_COUNT", discounted_orders | replace: "START_DATE", start_date %}
+    {% assign email_body = warning_email_body | replace: "DISCOUNT_NAME", discount_name | replace: "DISCOUNT_CODE", discount_code_placeholder | replace: "BUDGET_AMOUNT", budget_display | replace: "REDEEMED_AMOUNT", redeemed_display | replace: "REMAINING_AMOUNT", remaining_display | replace: "PERCENT_USED", percent_used | replace: "ORDER_COUNT", discounted_orders | replace: "START_DATE", start_date %}
+
+    {% for recipient in notification_email_recipients %}
+      {% action "email", __perform_event: false %}
+        {
+          "to": {{ recipient | json }},
+          "subject": {{ email_subject | strip | json }},
+          "body": {{ email_body | strip | newline_to_br | json }},
+          "from_display_name": {{ shop.name | json }},
+          "reply_to": {{ shop.customer_email | json }}
+        }
+      {% endaction %}
+    {% endfor %}
+  {% endif %}
+
+  {% if app_owned_notice_needed %}
+    {% capture notice_subject %}Discount {{ discount_code_placeholder }} reached its budget and needs attention{% endcapture %}
+
+    {% if discounted_orders == 1 %}
+      {% assign orders_phrase = "1 order" %}
+    {% else %}
+      {% assign orders_phrase = discounted_orders | append: " orders" %}
+    {% endif %}
+
+    {% capture notice_body %}
+      Hello,
+
+      The discount {{ discount_name }} has given away {{ redeemed_display }} of its {{ budget_display }} budget ({{ percent_used }}%) across {{ orders_phrase }} since {{ start_date }}.
+
+      This discount is managed by an app, so this task did not deactivate it. Deactivate it in Shopify, or enable the "Allow deactivating app owned discounts" option for this task.
+
+      Thanks,
+      {{ shop.name }}
+    {% endcapture %}
+
+    {% for recipient in notification_email_recipients %}
+      {% action "email", __perform_event: false %}
+        {
+          "to": {{ recipient | json }},
+          "subject": {{ notice_subject | strip | json }},
+          "body": {{ notice_body | strip | newline_to_br | json }},
+          "from_display_name": {{ shop.name | json }},
+          "reply_to": {{ shop.customer_email | json }}
+        }
+      {% endaction %}
+    {% endfor %}
+  {% endif %}
+
+{% elsif event.topic == "mechanic/actions/perform" %}
+  {% comment %}
+    -- second pass: confirm the deactivation result before tagging, saving state, and emailing
+  {% endcomment %}
+  {% if event.preview %}
+    {% capture action_json %}
+      {
+        "type": "shopify",
+        "run": {
+          "ok": true,
+          "result": {
+            "data": {
+              "discountCodeDeactivate": {
+                "codeDiscountNode": {
+                  "id": "gid://shopify/DiscountCodeNode/1234567890"
+                },
+                "userErrors": []
+              }
+            }
+          }
+        },
+        "meta": {
+          "api_action": "discountCodeDeactivate",
+          "discount_node_id": "gid://shopify/DiscountCodeNode/1234567890",
+          "discount_name": "SAVE10",
+          "discount_code": "SAVE10",
+          "start_date": "2026-01-01",
+          "redeemed_amount": 1100.0,
+          "order_count": 4,
+          "state": {
+            "checked_at": "2026-01-02 00:00 UTC",
+            "start_date": "2026-01-01",
+            "redeemed_amount": 1100.0,
+            "order_count": 4,
+            "exhaustion_requested_at": "2026-01-02 00:00 UTC"
+          }
+        }
+      }
+    {% endcapture %}
+
+    {% assign action = action_json | parse_json %}
+  {% endif %}
+
+  {% assign api_action = action.meta.api_action %}
+
+  {% if api_action == "discountCodeDeactivate" %}
+    {% assign deactivation_result = action.run.result.data.discountCodeDeactivate %}
+    {% assign deactivated_discount_node = deactivation_result.codeDiscountNode %}
+  {% elsif api_action == "discountAutomaticDeactivate" %}
+    {% assign deactivation_result = action.run.result.data.discountAutomaticDeactivate %}
+    {% assign deactivated_discount_node = deactivation_result.automaticDiscountNode %}
+  {% else %}
+    {% break %}
+  {% endif %}
+
+  {% assign deactivation_user_errors = deactivation_result.userErrors | default: array %}
+  {% assign now_text = "now" | date: "%Y-%m-%d %H:%M %Z" %}
+
+  {% if action.run.ok and deactivated_discount_node != blank and deactivation_user_errors.size == 0 %}
+    {% assign final_state = action.meta.state | default: hash %}
+    {% assign final_state["exhausted_at"] = now_text %}
+    {% assign final_state["exhaustion_requested_at"] = "" %}
+    {% assign final_state["redeemed_amount"] = action.meta.redeemed_amount %}
+    {% assign final_state["order_count"] = action.meta.order_count %}
+
+    {% action "shopify", __perform_event: false %}
+      mutation {
+        metafieldsSet(metafields: [{
+          ownerId: {{ action.meta.discount_node_id | json }},
+          namespace: "mechanic",
+          key: "discount_budget",
+          type: "json",
+          value: {{ final_state | json | json }}
+        }]) {
+          metafields {
+            id
+            key
+          }
+          userErrors {
+            field
+            message
+          }
+        }
+      }
+    {% endaction %}
+
+    {% if exhausted_tag != blank %}
+      {% action "shopify", __perform_event: false %}
+        mutation {
+          tagsAdd(id: {{ action.meta.discount_node_id | json }}, tags: [{{ exhausted_tag | json }}]) {
+            node {
+              id
+            }
+            userErrors {
+              field
+              message
+            }
+          }
+        }
+      {% endaction %}
+    {% endif %}
+
+    {% assign redeemed_cents = action.meta.redeemed_amount | times: 100 | round %}
+    {% assign discounted_orders = action.meta.order_count | times: 1 %}
+    {% assign budget_display = budget_cents | money_with_currency %}
+    {% assign redeemed_display = redeemed_cents | money_with_currency %}
+    {% assign remaining_cents = budget_cents | minus: redeemed_cents %}
+
+    {% if remaining_cents < 0 %}
+      {% assign remaining_cents = 0 %}
+    {% endif %}
+
+    {% assign remaining_display = remaining_cents | money_with_currency %}
+    {% assign percent_used = redeemed_cents | times: 100.0 | divided_by: budget_cents | round: 1 %}
+    {% assign email_subject = deactivation_email_subject | replace: "DISCOUNT_NAME", action.meta.discount_name | replace: "DISCOUNT_CODE", action.meta.discount_code | replace: "BUDGET_AMOUNT", budget_display | replace: "REDEEMED_AMOUNT", redeemed_display | replace: "REMAINING_AMOUNT", remaining_display | replace: "PERCENT_USED", percent_used | replace: "ORDER_COUNT", discounted_orders | replace: "START_DATE", action.meta.start_date %}
+    {% assign email_body = deactivation_email_body | replace: "DISCOUNT_NAME", action.meta.discount_name | replace: "DISCOUNT_CODE", action.meta.discount_code | replace: "BUDGET_AMOUNT", budget_display | replace: "REDEEMED_AMOUNT", redeemed_display | replace: "REMAINING_AMOUNT", remaining_display | replace: "PERCENT_USED", percent_used | replace: "ORDER_COUNT", discounted_orders | replace: "START_DATE", action.meta.start_date %}
+
+    {% for recipient in notification_email_recipients %}
+      {% action "email", __perform_event: false %}
+        {
+          "to": {{ recipient | json }},
+          "subject": {{ email_subject | strip | json }},
+          "body": {{ email_body | strip | newline_to_br | json }},
+          "from_display_name": {{ shop.name | json }},
+          "reply_to": {{ shop.customer_email | json }}
+        }
+      {% endaction %}
+    {% endfor %}
+  {% else %}
+    {% log message: "Discount deactivation did not succeed; see user errors.", api_action: api_action, user_errors: deactivation_user_errors %}
+
+    {% assign failure_state = action.meta.state | default: hash %}
+    {% assign failure_state["exhaustion_requested_at"] = "" %}
+
+    {% action "shopify", __perform_event: false %}
+      mutation {
+        metafieldsSet(metafields: [{
+          ownerId: {{ action.meta.discount_node_id | json }},
+          namespace: "mechanic",
+          key: "discount_budget",
+          type: "json",
+          value: {{ failure_state | json | json }}
+        }]) {
+          metafields {
+            id
+            key
+          }
+          userErrors {
+            field
+            message
+          }
+        }
+      }
+    {% endaction %}
+
+    {% assign error_messages = deactivation_user_errors | map: "message" | join: "; " %}
+
+    {% if error_messages == blank %}
+      {% assign error_messages = "The Shopify action did not complete. Check the task run details." %}
+    {% endif %}
+
+    {% capture failure_subject %}Could not deactivate discount {{ action.meta.discount_code }}{% endcapture %}
+
+    {% capture failure_body %}
+      Hello,
+
+      This task tried to deactivate the discount {{ action.meta.discount_name }} ({{ action.meta.discount_code }}) because it reached its budget, but the deactivation did not succeed.
+
+      Details: {{ error_messages }}
+
+      The task will try again on its next run.
+
+      Thanks,
+      {{ shop.name }}
+    {% endcapture %}
+
+    {% for recipient in notification_email_recipients %}
+      {% action "email", __perform_event: false %}
+        {
+          "to": {{ recipient | json }},
+          "subject": {{ failure_subject | strip | json }},
+          "body": {{ failure_body | strip | newline_to_br | json }},
+          "from_display_name": {{ shop.name | json }},
+          "reply_to": {{ shop.customer_email | json }}
+        }
+      {% endaction %}
+    {% endfor %}
+  {% endif %}
+{% endif %}
