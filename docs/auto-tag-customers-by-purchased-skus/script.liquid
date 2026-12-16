@@ -127,6 +127,7 @@
       {% assign shop = hash %}
       {% assign shop["orders"] = hash %}
       {% assign shop["orders"]["2345678901"] = hash %}
+      {% assign shop["orders"]["2345678901"]["id"] = "2345678901" %}
       {% assign shop["orders"]["2345678901"]["refunds"] = array %}
       {% assign shop["orders"]["2345678901"]["refunds"][0] = hash %}
       {% assign shop["orders"]["2345678901"]["refunds"][0]["refund_line_items"] = array %}
@@ -186,7 +187,15 @@
           {% continue %}
         {% endif %}
 
-        {% assign refunds = shop.orders[object.legacyResourceId].refunds %}
+        {% assign refund_order = shop.orders[object.legacyResourceId] %}
+        {% assign requested_id = object.legacyResourceId | append: "" %}
+        {% assign returned_id = refund_order.id | append: "" %}
+        {% if requested_id == blank or requested_id != returned_id %}
+          {% assign refund_lookup_failed = true %}
+          {% break %}
+        {% endif %}
+
+        {% assign refunds = refund_order.refunds %}
 
         {% for refund in refunds %}
           {% for refund_line_item in refund.refund_line_items %}
@@ -206,6 +215,11 @@
         {% endfor %}
       {% endcase %}
     {% endfor %}
+
+    {% if refund_lookup_failed %}
+      {% error "Could not verify the order ID for a refund. Stopping before updating customer tags." %}
+      {% break %}
+    {% endif %}
 
     {% for object in bulkOperation.objects %}
       {% case object.__typename %}
