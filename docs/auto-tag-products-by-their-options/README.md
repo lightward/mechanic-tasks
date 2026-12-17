@@ -68,4 +68,4 @@ Found a bug? Got an improvement to add? Start here: [../../CONTRIBUTING.md](../.
 
 ## Task requests
 
-Submit your [task requests](https://mechanic.canny.io/task-requests) for consideration by the Mechanic community, and they may be chosen for development and inclusion in the [task library](https://tasks.mechanic.dev/)!
+Have an idea for a reusable task? [Email the Mechanic team](mailto:team@usemechanic.com?subject=Mechanic%20task%20request) with an example of what should start the task and what it should do.
