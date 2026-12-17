@@ -97,6 +97,7 @@ You can also use standard Liquid values such as `{{ shop.name }}`.
 - Deactivating is one-way: the task never reactivates a discount. To watch a reactivated discount again after raising the budget, clear the task's saved data on the discount (metafield `mechanic.discount_budget`) and the exhausted tag.
 - The task cannot see discounts used before your start date; set the start date if you need a different window.
 - Automatic discounts are found by exact title; if two automatic discounts share the same title, the task uses the first active one.
+- Multi-code discounts are supported: all codes on the same discount share the same budget, and you can enter any one of its codes in the task settings.
 
 ## Installing this task
 
