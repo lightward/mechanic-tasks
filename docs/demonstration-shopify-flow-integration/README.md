@@ -52,4 +52,4 @@ Found a bug? Got an improvement to add? Start here: [../../CONTRIBUTING.md](../.
 
 ## Task requests
 
-Have an idea for a reusable task? [Email the Mechanic team](mailto:team@usemechanic.com?subject=Mechanic%20task%20request) with an example of what should start the task and what it should do.
+Have an idea for a reusable task? [Request a library task](https://mechanic.dev/feedback/?type=task-request) with an example of what should start the task and what it should do.
