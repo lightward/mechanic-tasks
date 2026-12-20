@@ -1,0 +1,83 @@
+{% assign slack_account = options.slack_account__required | strip %}
+{% assign slack_channel_id = options.slack_channel_id__required | strip %}
+{% assign reading = event.data %}
+
+{% if event.preview %}
+  {% assign slack_account = slack_account | default: "Example workspace" %}
+  {% assign slack_channel_id = slack_channel_id | default: "C0123456789" %}
+
+  {% comment %}Use a sample only if the preview has no ShopifyQL reading.{% endcomment %}
+  {% if reading == blank %}
+    {% assign reading = hash %}
+    {% assign reading["metric"] = "mobile_checkout_percent" %}
+    {% assign reading["operator"] = "lt" %}
+    {% assign reading["threshold"] = "40" %}
+    {% assign reading["previous_value"] = "45" %}
+    {% assign reading["value"] = "30" %}
+  {% endif %}
+{% endif %}
+
+{% if slack_account == blank or slack_channel_id == blank %}
+  {% error "Enter the connected Slack account name and channel ID." %}
+  {% break %}
+{% endif %}
+
+{% unless reading.metric == "mobile_checkout_percent" and reading.operator == "lt" %}
+  {% log "Skipping this event because it does not track a drop in mobile checkout conversion." %}
+  {% break %}
+{% endunless %}
+
+{% comment %}A missing reading is different from a zero conversion rate.{% endcomment %}
+{% assign fields = "previous_value,threshold,value" | split: "," %}
+{% for field in fields %}
+  {% assign numeric = reading[field] | append: "" | match: '\A[0-9]+(?:\.[0-9]+)?\z' %}
+  {% unless numeric %}
+    {% log missing_or_invalid_reading: field %}
+    {% break %}
+  {% endunless %}
+{% endfor %}
+{% unless numeric %}
+  {% break %}
+{% endunless %}
+
+{% assign rate = reading.value | times: 1.0 %}
+{% assign previous = reading.previous_value | times: 1.0 %}
+{% assign threshold = reading.threshold | times: 1.0 %}
+
+{% unless previous >= threshold and rate < threshold %}
+  {% log "Mobile checkout conversion did not cross below the threshold." %}
+  {% break %}
+{% endunless %}
+
+{% assign display_rate = rate | round: 2 %}
+{% if display_rate >= threshold %}
+  {% assign display_rate = reading.value %}
+{% endif %}
+
+{% assign display_threshold = threshold | round %}
+{% if display_threshold != threshold %}
+  {% assign display_threshold = reading.threshold %}
+{% endif %}
+
+{% capture message -%}
+*Mobile checkout conversion fell below {{ display_threshold }}%* on {{ shop.myshopify_domain | default: "your store" }}.
+Over the last 24 hours, {{ display_rate }}% of mobile sessions that reached checkout ended in a purchase. The previous reading was {{ previous | round: 2 }}%.
+{% if shop.myshopify_domain != blank %}<{{ shop.admin_url }}analytics|Open Shopify Analytics>{% endif %}
+{%- endcapture %}
+
+{% action "slack" %}
+  {
+    "account": {{ slack_account | json }},
+    "method": "POST",
+    "url_path": "/chat.postMessage",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "channel": {{ slack_channel_id | json }},
+      "text": {{ message | json }},
+      "unfurl_links": false,
+      "unfurl_media": false
+    }
+  }
+{% endaction %}
