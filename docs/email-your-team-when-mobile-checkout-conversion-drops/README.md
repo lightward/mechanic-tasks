@@ -5,7 +5,7 @@ Tags: Alert, Analytics, Email, ShopifyQL
 Get an email when mobile checkout conversion falls below a percentage you choose. Mechanic checks Shopify Analytics for the last 24 hours and sends one message per drop.
 
 * View in the task library: [tasks.mechanic.dev/email-your-team-when-mobile-checkout-conversion-drops](https://tasks.mechanic.dev/email-your-team-when-mobile-checkout-conversion-drops)
-* Task JSON, for direct import: [task.json](../../tasks/email-your-team-when-mobile-checkout-conversion-drops.json)
+* [View the task JSON](../../tasks/email-your-team-when-mobile-checkout-conversion-drops.json). Install through the library to set up ShopifyQL events.
 * Preview task code: [script.liquid](./script.liquid)
 
 ## Default options
