@@ -1,0 +1,85 @@
+{% assign recipients = options.email_recipients__email_array_required | compact | uniq %}
+{% assign reading = event.data %}
+
+{% if event.preview %}
+  {% if recipients == blank %}
+    {% assign recipients = "team@example.com" | split: "," %}
+  {% endif %}
+
+  {% comment %}Use a sample only if the preview has no ShopifyQL reading.{% endcomment %}
+  {% if reading == blank %}
+    {% assign reading = hash %}
+    {% assign reading["metric"] = "mobile_checkout_percent" %}
+    {% assign reading["operator"] = "lt" %}
+    {% assign reading["threshold"] = "40" %}
+    {% assign reading["previous_value"] = "45" %}
+    {% assign reading["value"] = "30" %}
+  {% endif %}
+{% endif %}
+
+{% if recipients == blank %}
+  {% error "Enter at least one email address for checkout alerts." %}
+  {% break %}
+{% endif %}
+
+{% unless reading.metric == "mobile_checkout_percent" and reading.operator == "lt" %}
+  {% log "Skipping this event because it does not track a drop in mobile checkout conversion." %}
+  {% break %}
+{% endunless %}
+
+{% comment %}A missing reading is different from a zero conversion rate.{% endcomment %}
+{% assign fields = "previous_value,threshold,value" | split: "," %}
+{% for field in fields %}
+  {% assign numeric = reading[field] | append: "" | match: '\A[0-9]+(?:\.[0-9]+)?\z' %}
+  {% unless numeric %}
+    {% log missing_or_invalid_reading: field %}
+    {% break %}
+  {% endunless %}
+{% endfor %}
+{% unless numeric %}
+  {% break %}
+{% endunless %}
+
+{% assign rate = reading.value | times: 1.0 %}
+{% assign previous = reading.previous_value | times: 1.0 %}
+{% assign threshold = reading.threshold | times: 1.0 %}
+
+{% unless previous >= threshold and rate < threshold %}
+  {% log "Mobile checkout conversion did not cross below the threshold." %}
+  {% break %}
+{% endunless %}
+
+{% assign display_rate = rate | round: 2 %}
+{% if display_rate >= threshold %}
+  {% assign display_rate = reading.value %}
+{% endif %}
+
+{% assign display_threshold = threshold | round %}
+{% if display_threshold != threshold %}
+  {% assign display_threshold = reading.threshold %}
+{% endif %}
+
+{% capture subject %}Mobile checkout conversion fell below {{ display_threshold }}%{% endcapture %}
+
+{% capture body %}
+  <p>Over the last 24 hours, <strong>{{ display_rate }}%</strong> of mobile sessions that reached checkout on {{ shop.name | default: shop.myshopify_domain | default: "your store" | escape }} ended in a purchase.</p>
+  <p>The previous reading was {{ previous | round: 2 }}%. Your alert threshold is {{ display_threshold }}%.</p>
+  {% if shop.myshopify_domain != blank %}
+    <p><a href="{{ shop.admin_url | escape }}analytics">Open Shopify Analytics</a></p>
+  {% endif %}
+{% endcapture %}
+
+{% for recipient in recipients %}
+  {% assign address = recipient | strip %}
+  {% if address == blank %}
+    {% continue %}
+  {% endif %}
+
+  {% action "email" %}
+    {
+      "to": {{ address | json }},
+      "subject": {{ subject | json }},
+      "body": {{ body | strip | json }}
+    }
+  {% endaction %}
+{% endfor %}

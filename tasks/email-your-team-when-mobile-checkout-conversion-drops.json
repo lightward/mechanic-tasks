@@ -1,0 +1,34 @@
+{
+  "docs": "Get an email when mobile checkout conversion falls below a percentage you choose. Mechanic checks Shopify Analytics for the last 24 hours and sends one message per drop.\n\nIf 100 mobile sessions reached checkout and 60 ended in a purchase, the rate is 60%. If 200 reached checkout and 60 ended in a purchase, it’s 30%. With the default threshold of 40%, that drop would trigger an alert.\n\n## Setup\n\nUse **Try this task** in the Mechanic task library to get the ShopifyQL event along with the task.\n\n1. Enter a percentage such as `40` for 40% and choose **Create event with task**. You can also reuse a compatible [ShopifyQL event](https://learn.mechanic.dev/platform/events/shopifyql). A shared event keeps its existing threshold.\n2. Enter one or more email addresses. Each person gets a separate email. You can preview the message before enabling the task. Your store needs [email approval](https://learn.mechanic.dev/platform/email) to send it.\n3. Review the preview, save the task, and enable it when you’re ready. Approve access to Shopify reports if prompted.\n\n## When you’ll hear from Mechanic\n\nA new event uses the first reading as a starting point. The task sends a message when the rate goes from at or above the threshold to below it. You’ll only get another alert after the rate recovers and drops again.\n\nMechanic normally checks every 10 minutes while the task is enabled. Shopify Analytics can take time to update. If there are no mobile checkouts to measure, Mechanic waits for a valid reading. A missing rate won’t count as 0%. On a low-traffic store, a single checkout can change the rate considerably.\n\nTo review the last check or change the threshold, open **Settings → ShopifyQL events**. Changes to a shared event affect every task using it.",
+  "halt_action_run_sequence_on_error": false,
+  "name": "Email your team when mobile checkout conversion drops",
+  "online_store_javascript": null,
+  "options": {
+    "email_recipients__email_array_required": []
+  },
+  "order_status_javascript": null,
+  "perform_action_runs_in_sequence": false,
+  "preview_event_definitions": [],
+  "script": "{% assign recipients = options.email_recipients__email_array_required | compact | uniq %}\n{% assign reading = event.data %}\n\n{% if event.preview %}\n  {% if recipients == blank %}\n    {% assign recipients = \"team@example.com\" | split: \",\" %}\n  {% endif %}\n\n  {% comment %}Use a sample only if the preview has no ShopifyQL reading.{% endcomment %}\n  {% if reading == blank %}\n    {% assign reading = hash %}\n    {% assign reading[\"metric\"] = \"mobile_checkout_percent\" %}\n    {% assign reading[\"operator\"] = \"lt\" %}\n    {% assign reading[\"threshold\"] = \"40\" %}\n    {% assign reading[\"previous_value\"] = \"45\" %}\n    {% assign reading[\"value\"] = \"30\" %}\n  {% endif %}\n{% endif %}\n\n{% if recipients == blank %}\n  {% error \"Enter at least one email address for checkout alerts.\" %}\n  {% break %}\n{% endif %}\n\n{% unless reading.metric == \"mobile_checkout_percent\" and reading.operator == \"lt\" %}\n  {% log \"Skipping this event because it does not track a drop in mobile checkout conversion.\" %}\n  {% break %}\n{% endunless %}\n\n{% comment %}A missing reading is different from a zero conversion rate.{% endcomment %}\n{% assign fields = \"previous_value,threshold,value\" | split: \",\" %}\n{% for field in fields %}\n  {% assign numeric = reading[field] | append: \"\" | match: '\\A[0-9]+(?:\\.[0-9]+)?\\z' %}\n  {% unless numeric %}\n    {% log missing_or_invalid_reading: field %}\n    {% break %}\n  {% endunless %}\n{% endfor %}\n{% unless numeric %}\n  {% break %}\n{% endunless %}\n\n{% assign rate = reading.value | times: 1.0 %}\n{% assign previous = reading.previous_value | times: 1.0 %}\n{% assign threshold = reading.threshold | times: 1.0 %}\n\n{% unless previous >= threshold and rate < threshold %}\n  {% log \"Mobile checkout conversion did not cross below the threshold.\" %}\n  {% break %}\n{% endunless %}\n\n{% assign display_rate = rate | round: 2 %}\n{% if display_rate >= threshold %}\n  {% assign display_rate = reading.value %}\n{% endif %}\n\n{% assign display_threshold = threshold | round %}\n{% if display_threshold != threshold %}\n  {% assign display_threshold = reading.threshold %}\n{% endif %}\n\n{% capture subject %}Mobile checkout conversion fell below {{ display_threshold }}%{% endcapture %}\n\n{% capture body %}\n  <p>Over the last 24 hours, <strong>{{ display_rate }}%</strong> of mobile sessions that reached checkout on {{ shop.name | default: shop.myshopify_domain | default: \"your store\" | escape }} ended in a purchase.</p>\n  <p>The previous reading was {{ previous | round: 2 }}%. Your alert threshold is {{ display_threshold }}%.</p>\n  {% if shop.myshopify_domain != blank %}\n    <p><a href=\"{{ shop.admin_url | escape }}analytics\">Open Shopify Analytics</a></p>\n  {% endif %}\n{% endcapture %}\n\n{% for recipient in recipients %}\n  {% assign address = recipient | strip %}\n  {% if address == blank %}\n    {% continue %}\n  {% endif %}\n\n  {% action \"email\" %}\n    {\n      \"to\": {{ address | json }},\n      \"subject\": {{ subject | json }},\n      \"body\": {{ body | strip | json }}\n    }\n  {% endaction %}\n{% endfor %}",
+  "shopifyql_events": [
+    {
+      "name": "Low mobile checkout conversion",
+      "topic": "user/checkout/mobile_conversion_low",
+      "query": "FROM sessions SHOW checkout_conversion_rate * 100 AS mobile_checkout_percent WHERE session_device_type = 'mobile' SINCE -24h UNTIL now",
+      "metric": "mobile_checkout_percent",
+      "operator": "lt",
+      "threshold": "40",
+      "trigger_mode": "crossing"
+    }
+  ],
+  "subscriptions": [
+    "user/checkout/mobile_conversion_low"
+  ],
+  "subscriptions_template": "user/checkout/mobile_conversion_low",
+  "tags": [
+    "Alert",
+    "Analytics",
+    "Email",
+    "ShopifyQL"
+  ]
+}

@@ -234,6 +234,7 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Email your team a POS customer follow-up request](./email-your-team-a-pos-customer-follow-up-request)
 * [Email your team a customer account request](./email-your-team-a-customer-account-request)
 * [Email your team a customer order request](./email-your-team-a-customer-order-request)
+* [Email your team when mobile checkout conversion drops](./email-your-team-when-mobile-checkout-conversion-drops)
 * [Error reporter](./error-reporter)
 * [Export a CSV of order shipping addresses](./export-a-csv-of-order-shipping-addresses)
 * [Export all products to SFTP, as a Shopify-friendly CSV](./export-all-products-to-sftp-as-a-shopify-friendly-csv)
@@ -422,6 +423,7 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Deactivate a discount at its redemption budget](./deactivate-a-discount-at-its-redemption-budget)
 * [Email someone specific based on a new order's customer tags](./email-someone-specific-based-on-a-new-orders-customer-tags)
 * [Email someone when a certain product is purchased](./email-someone-when-certain-product-purchased)
+* [Email your team when mobile checkout conversion drops](./email-your-team-when-mobile-checkout-conversion-drops)
 * [Error reporter](./error-reporter)
 * [Flag orders that aren't fulfilled after several days](./flag-orders-that-arent-fulfilled-after-two-days)
 * [Get email alerts for out of stock products](./get-email-alerts-for-out-of-stock-products)
@@ -440,6 +442,7 @@ This directory is built automatically. Each task's documentation is generated fr
 ### Analytics
 
 * [Demonstration, Tutorial: Query analytics data with ShopifyQL](./demonstration-query-analytics-data-with-shopifyql)
+* [Email your team when mobile checkout conversion drops](./email-your-team-when-mobile-checkout-conversion-drops)
 
 ### Archive
 
@@ -892,6 +895,7 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Email your team a POS customer follow-up request](./email-your-team-a-pos-customer-follow-up-request)
 * [Email your team a customer account request](./email-your-team-a-customer-account-request)
 * [Email your team a customer order request](./email-your-team-a-customer-order-request)
+* [Email your team when mobile checkout conversion drops](./email-your-team-when-mobile-checkout-conversion-drops)
 * [Error reporter](./error-reporter)
 * [Forward incoming email to another address](./forward-incoming-email-to-another-address)
 * [Get email alerts for out of stock products](./get-email-alerts-for-out-of-stock-products)
@@ -1692,6 +1696,7 @@ This directory is built automatically. Each task's documentation is generated fr
 ### ShopifyQL
 
 * [Demonstration, Tutorial: Query analytics data with ShopifyQL](./demonstration-query-analytics-data-with-shopifyql)
+* [Email your team when mobile checkout conversion drops](./email-your-team-when-mobile-checkout-conversion-drops)
 
 ### Signup
 
