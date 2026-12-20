@@ -1,0 +1,116 @@
+{% assign recipients = options.email_recipients__email_array_required | compact | uniq %}
+{% assign reading = event.data %}
+
+{% if event.preview %}
+  {% if recipients == blank %}
+    {% assign recipients = "team@example.com" | split: "," %}
+  {% endif %}
+  {% if reading == blank %}
+    {% assign reading = hash %}
+    {% assign reading["metric"] = "searches" %}
+    {% assign reading["operator"] = "gte" %}
+    {% assign reading["threshold"] = "25" %}
+    {% assign reading["value"] = "25" %}
+    {% assign reading["checked_at"] = "now" | date: "%FT%TZ", tz: "UTC" %}
+  {% endif %}
+{% endif %}
+
+{% if recipients == blank %}
+  {% error "Enter at least one email address." %}
+  {% break %}
+{% endif %}
+
+{% unless reading.metric == "searches" and reading.operator == "gte" and reading.checked_at != blank %}
+  {% break %}
+{% endunless %}
+
+{% assign valid_count = reading.value | append: "" | match: '\A[0-9]+(?:\.0+)?\z' %}
+{% assign valid_threshold = reading.threshold | append: "" | match: '\A[0-9]+(?:\.[0-9]+)?\z' %}
+{% unless valid_count and valid_threshold %}
+  {% break %}
+{% endunless %}
+
+{% assign total = reading.value | plus: 0 | round %}
+{% assign threshold = reading.threshold | times: 1.0 %}
+{% if total < threshold or total == 0 %}
+  {% break %}
+{% endif %}
+
+{% comment %}Use the shop date of the check, even if the task runs after midnight.{% endcomment %}
+{% assign day = reading.checked_at | date: "%Y-%m-%d" %}
+{% capture report %}
+  FROM searches SHOW searches
+  WHERE search_results_were_returned = false AND is_product_search_query = true
+  GROUP BY search_query
+  HAVING searches >= 3
+  SINCE {{ day }} UNTIL {{ day }}
+  ORDER BY searches DESC
+  LIMIT 5
+{% endcapture %}
+
+{% capture query %}
+  query {
+    shopifyqlQuery(query: {{ report | strip | json }}) {
+      parseErrors
+      tableData { rows }
+    }
+  }
+{% endcapture %}
+{% assign result = query | shopify %}
+
+{% if event.preview %}
+  {% capture sample %}
+    [{% if total >= 3 %}{"search_query":"weekender","searches":"{{ total | at_most: 8 }}"}{% endif %}{% if total >= 12 %},{"search_query":"overnight bag","searches":"4"}{% endif %}]
+  {% endcapture %}
+  {% assign rows = sample | parse_json %}
+{% else %}
+  {% assign response = result.data.shopifyqlQuery %}
+  {% if response.parseErrors != blank or response.tableData.rows == nil %}
+    {% error "Shopify Analytics could not return the search terms. Check the ShopifyQL query and your store's report access." %}
+    {% break %}
+  {% endif %}
+  {% assign rows = response.tableData.rows %}
+{% endif %}
+
+{% capture terms %}
+  {% for row in rows limit: 5 %}
+    {% assign term = row.search_query | default: "" | strip %}
+    {% assign count = row.searches | plus: 0 | round %}
+    {% comment %}Skip rare terms and likely contact information or links.{% endcomment %}
+    {% assign sensitive = term | match: '[@:/]|[.][[:alpha:]]{2,}|\d(?:[\s().+-]*\d){6}' %}
+    {% if term == blank or term.size > 80 or count < 3 or sensitive %}
+      {% continue %}
+    {% endif %}
+    <li><strong>{{ term | escape }}</strong> ({{ count }} searches)</li>
+  {% endfor %}
+{% endcapture %}
+
+{% capture subject %}{{ total }} product {% if total == 1 %}search{% else %}searches{% endif %} returned no results{% endcapture %}
+{% capture body %}
+  <p>When Mechanic checked {{ shop.name | default: "your store" | escape }} on {{ day }}, {{ total }} product {% if total == 1 %}search had{% else %}searches had{% endif %} returned no results.</p>
+  {% if terms != blank %}
+    <p>These were the most common searches with no results, counting only terms used at least three times.</p>
+    <ul>{{ terms }}</ul>
+    <p>Try searching for these terms in your store. A synonym or a change to a product title could help shoppers find the right item.</p>
+  {% else %}
+    <p>No terms to show yet. We only include terms used at least three times and skip long phrases, likely contact details and links.</p>
+  {% endif %}
+  {% if shop.myshopify_domain != blank %}
+    <p><a href="{{ shop.admin_url | escape }}analytics">Open Shopify Analytics</a></p>
+  {% endif %}
+{% endcapture %}
+
+{% for recipient in recipients %}
+  {% assign address = recipient | strip %}
+  {% if address == blank %}
+    {% continue %}
+  {% endif %}
+
+  {% action "email" %}
+    {
+      "to": {{ address | json }},
+      "subject": {{ subject | json }},
+      "body": {{ body | strip | json }}
+    }
+  {% endaction %}
+{% endfor %}
