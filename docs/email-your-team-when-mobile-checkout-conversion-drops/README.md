@@ -1,19 +1,18 @@
-# Send a Slack alert when mobile checkout conversion drops
+# Email your team when mobile checkout conversion drops
 
-Tags: Alert, Analytics, ShopifyQL, Slack
+Tags: Alert, Analytics, Email, ShopifyQL
 
-Get a Slack alert when mobile checkout conversion falls below a percentage you choose. Mechanic checks Shopify Analytics for the last 24 hours and sends one message per drop.
+Get an email when mobile checkout conversion falls below a percentage you choose. Mechanic checks Shopify Analytics for the last 24 hours and sends one message per drop.
 
-* View in the task library: [tasks.mechanic.dev/send-a-slack-alert-when-mobile-checkout-conversion-drops](https://tasks.mechanic.dev/send-a-slack-alert-when-mobile-checkout-conversion-drops)
-* Task JSON, for direct import: [task.json](../../tasks/send-a-slack-alert-when-mobile-checkout-conversion-drops.json)
+* View in the task library: [tasks.mechanic.dev/email-your-team-when-mobile-checkout-conversion-drops](https://tasks.mechanic.dev/email-your-team-when-mobile-checkout-conversion-drops)
+* Task JSON, for direct import: [task.json](../../tasks/email-your-team-when-mobile-checkout-conversion-drops.json)
 * Preview task code: [script.liquid](./script.liquid)
 
 ## Default options
 
 ```json
 {
-  "slack_account__required": null,
-  "slack_channel_id__required": null
+  "email_recipients__email_array_required": []
 }
 ```
 
@@ -29,7 +28,7 @@ user/checkout/mobile_conversion_low
 
 ## Documentation
 
-Get a Slack alert when mobile checkout conversion falls below a percentage you choose. Mechanic checks Shopify Analytics for the last 24 hours and sends one message per drop.
+Get an email when mobile checkout conversion falls below a percentage you choose. Mechanic checks Shopify Analytics for the last 24 hours and sends one message per drop.
 
 If 100 mobile sessions reached checkout and 60 ended in a purchase, the rate is 60%. If 200 reached checkout and 60 ended in a purchase, it’s 30%. With the default threshold of 40%, that drop would trigger an alert.
 
@@ -37,8 +36,8 @@ If 100 mobile sessions reached checkout and 60 ended in a purchase, the rate is 
 
 Use **Try this task** in the Mechanic task library to get the ShopifyQL event along with the task.
 
-1. Connect [Slack](https://learn.mechanic.dev/core/actions/integrations/slack) in **Settings → Authentication**. Enter the connected Slack account name and the channel ID in the task options. For a private channel, invite the Mechanic bot first.
-2. Enter a percentage such as `40` for 40% and choose **Create event with task**. You can also reuse a compatible [ShopifyQL event](https://learn.mechanic.dev/platform/events/shopifyql). A shared event keeps its existing threshold.
+1. Enter a percentage such as `40` for 40% and choose **Create event with task**. You can also reuse a compatible [ShopifyQL event](https://learn.mechanic.dev/platform/events/shopifyql). A shared event keeps its existing threshold.
+2. Enter one or more email addresses. Each person gets a separate email. You can preview the message before enabling the task. Your store needs [email approval](https://learn.mechanic.dev/platform/email) to send it.
 3. Review the preview, save the task, and enable it when you’re ready. Approve access to Shopify reports if prompted.
 
 ## When you’ll hear from Mechanic
@@ -51,7 +50,7 @@ To review the last check or change the threshold, open **Settings → ShopifyQL 
 
 ## Installing this task
 
-Find this task [in the library at tasks.mechanic.dev](https://tasks.mechanic.dev/send-a-slack-alert-when-mobile-checkout-conversion-drops), and use the "Try this task" button. The library lets you create or reuse the [ShopifyQL events](https://learn.mechanic.dev/platform/events/shopifyql) this task needs. Importing JSON alone skips event setup.
+Find this task [in the library at tasks.mechanic.dev](https://tasks.mechanic.dev/email-your-team-when-mobile-checkout-conversion-drops), and use the "Try this task" button. The library lets you create or reuse the [ShopifyQL events](https://learn.mechanic.dev/platform/events/shopifyql) this task needs. Importing JSON alone skips event setup.
 
 ## Contributions
 

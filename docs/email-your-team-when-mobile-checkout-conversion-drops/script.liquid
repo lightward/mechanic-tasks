@@ -1,10 +1,10 @@
-{% assign slack_account = options.slack_account__required | strip %}
-{% assign slack_channel_id = options.slack_channel_id__required | strip %}
+{% assign recipients = options.email_recipients__email_array_required | compact | uniq %}
 {% assign reading = event.data %}
 
 {% if event.preview %}
-  {% assign slack_account = slack_account | default: "Example workspace" %}
-  {% assign slack_channel_id = slack_channel_id | default: "C0123456789" %}
+  {% if recipients == blank %}
+    {% assign recipients = "team@example.com" | split: "," %}
+  {% endif %}
 
   {% comment %}Use a sample only if the preview has no ShopifyQL reading.{% endcomment %}
   {% if reading == blank %}
@@ -17,8 +17,8 @@
   {% endif %}
 {% endif %}
 
-{% if slack_account == blank or slack_channel_id == blank %}
-  {% error "Enter the connected Slack account name and channel ID." %}
+{% if recipients == blank %}
+  {% error "Enter at least one email address for checkout alerts." %}
   {% break %}
 {% endif %}
 
@@ -59,25 +59,27 @@
   {% assign display_threshold = reading.threshold %}
 {% endif %}
 
-{% capture message -%}
-*Mobile checkout conversion fell below {{ display_threshold }}%* on {{ shop.myshopify_domain | default: "your store" }}.
-Over the last 24 hours, {{ display_rate }}% of mobile sessions that reached checkout ended in a purchase. The previous reading was {{ previous | round: 2 }}%.
-{% if shop.myshopify_domain != blank %}<{{ shop.admin_url }}analytics|Open Shopify Analytics>{% endif %}
-{%- endcapture %}
+{% capture subject %}Mobile checkout conversion fell below {{ display_threshold }}%{% endcapture %}
 
-{% action "slack" %}
-  {
-    "account": {{ slack_account | json }},
-    "method": "POST",
-    "url_path": "/chat.postMessage",
-    "headers": {
-      "Content-Type": "application/json"
-    },
-    "body": {
-      "channel": {{ slack_channel_id | json }},
-      "text": {{ message | json }},
-      "unfurl_links": false,
-      "unfurl_media": false
+{% capture body %}
+  <p>Over the last 24 hours, <strong>{{ display_rate }}%</strong> of mobile sessions that reached checkout on {{ shop.name | default: shop.myshopify_domain | default: "your store" | escape }} ended in a purchase.</p>
+  <p>The previous reading was {{ previous | round: 2 }}%. Your alert threshold is {{ display_threshold }}%.</p>
+  {% if shop.myshopify_domain != blank %}
+    <p><a href="{{ shop.admin_url | escape }}analytics">Open Shopify Analytics</a></p>
+  {% endif %}
+{% endcapture %}
+
+{% for recipient in recipients %}
+  {% assign address = recipient | strip %}
+  {% if address == blank %}
+    {% continue %}
+  {% endif %}
+
+  {% action "email" %}
+    {
+      "to": {{ address | json }},
+      "subject": {{ subject | json }},
+      "body": {{ body | strip | json }}
     }
-  }
-{% endaction %}
+  {% endaction %}
+{% endfor %}
