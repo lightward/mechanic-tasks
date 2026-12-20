@@ -1,0 +1,177 @@
+{% assign recipients = options.email_recipients__email_array_required | compact | uniq %}
+{% assign reading = event.data %}
+
+{% if event.preview %}
+  {% if recipients == blank %}
+    {% assign recipients = "team@example.com" | split: "," %}
+  {% endif %}
+  {% if reading == blank %}
+    {% assign reading = hash %}
+    {% assign reading["metric"] = "sessions" %}
+    {% assign reading["operator"] = "gte" %}
+    {% assign reading["threshold"] = "500" %}
+    {% assign reading["value"] = "500" %}
+    {% assign reading["checked_at"] = "now" | date: "%FT%TZ", tz: "UTC" %}
+  {% endif %}
+{% endif %}
+
+{% if recipients == blank %}
+  {% error "Enter at least one email address." %}
+  {% break %}
+{% endif %}
+
+{% unless reading.metric == "sessions" and reading.operator == "gte" and reading.checked_at != blank %}
+  {% break %}
+{% endunless %}
+
+{% assign valid_count = reading.value | append: "" | match: '\A[0-9]+(?:\.0+)?\z' %}
+{% assign valid_threshold = reading.threshold | append: "" | match: '\A[0-9]+(?:\.[0-9]+)?\z' %}
+{% unless valid_count and valid_threshold %}
+  {% break %}
+{% endunless %}
+
+{% assign total = reading.value | plus: 0 | round %}
+{% assign threshold = reading.threshold | times: 1.0 %}
+{% if total < threshold or total == 0 %}
+  {% break %}
+{% endif %}
+
+{% comment %}Use the shop date of the check, even if the task runs after midnight.{% endcomment %}
+{% assign day = reading.checked_at | date: "%Y-%m-%d" %}
+{% capture report %}
+  FROM sessions SHOW sessions
+  WHERE traffic_type = 'paid' AND landing_page_path CONTAINS '/products/'
+  GROUP BY landing_page_path
+  SINCE {{ day }} UNTIL {{ day }}
+  ORDER BY sessions DESC
+  LIMIT 20
+{% endcapture %}
+
+{% capture query %}
+  query {
+    shopifyqlQuery(query: {{ report | strip | json }}) {
+      parseErrors
+      tableData { rows }
+    }
+  }
+{% endcapture %}
+{% assign result = query | shopify %}
+
+{% if event.preview %}
+  {% capture sample %}
+    [{"landing_page_path":"/products/canvas-weekend-bag","sessions":"{{ total | at_most: 12 }}"}]
+  {% endcapture %}
+  {% assign rows = sample | parse_json %}
+{% else %}
+  {% assign response = result.data.shopifyqlQuery %}
+  {% if response.parseErrors != blank or response.tableData.rows == nil %}
+    {% error "Shopify Analytics could not return the paid landing pages. Check the ShopifyQL query and your store's report access." %}
+    {% break %}
+  {% endif %}
+  {% assign rows = response.tableData.rows %}
+{% endif %}
+
+{% comment %}Combine visits from localized and collection URLs for the same product.{% endcomment %}
+{% assign visits = hash %}
+{% for row in rows limit: 20 %}
+  {% assign path = row.landing_page_path | default: "" | split: "?" | first | split: "#" | first %}
+  {% assign product_path = path | append: "" | match: '/products/([^/]+)/*\z' %}
+  {% assign count = row.sessions | plus: 0 | round %}
+  {% if product_path and count > 0 %}
+    {% assign handle = product_path.captures.first | url_decode %}
+    {% assign visits[handle] = visits[handle] | plus: count %}
+  {% endif %}
+{% endfor %}
+
+{% assign product_count = 0 %}
+{% capture items %}
+  {% for entry in visits %}
+    {% assign handle = entry[0] %}
+    {% assign cursor = nil %}
+    {% assign sold_out = false %}
+
+    {% comment %}Stop at the first available variant. Only report a product after seeing every page.{% endcomment %}
+    {% for page in (1..10) %}
+      {% capture product_query %}
+        query {
+          productByIdentifier(identifier: {handle: {{ handle | json }}}) {
+            title
+            status
+            onlineStoreUrl
+            variants(first: 250, after: {{ cursor | json }}) {
+              nodes { availableForSale }
+              pageInfo { hasNextPage endCursor }
+            }
+          }
+        }
+      {% endcapture %}
+      {% assign product_result = product_query | shopify %}
+      {% assign product = product_result.data.productByIdentifier %}
+      {% if event.preview %}
+        {% capture sample_product %}
+          {
+            "title": "Canvas weekend bag",
+            "status": "ACTIVE",
+            "onlineStoreUrl": "https://example.com/products/canvas-weekend-bag",
+            "variants": {
+              "nodes": [{"availableForSale": false}],
+              "pageInfo": {"hasNextPage": false}
+            }
+          }
+        {% endcapture %}
+        {% assign product = sample_product | parse_json %}
+      {% endif %}
+
+      {% unless product.status == "ACTIVE" and product.onlineStoreUrl != blank and product.variants.nodes != blank %}
+        {% break %}
+      {% endunless %}
+      {% assign unavailable = product.variants.nodes | where: "availableForSale", false %}
+      {% if unavailable.size != product.variants.nodes.size %}
+        {% break %}
+      {% endif %}
+      {% if product.variants.pageInfo.hasNextPage == false %}
+        {% assign sold_out = true %}
+        {% break %}
+      {% endif %}
+      {% assign cursor = product.variants.pageInfo.endCursor %}
+      {% if cursor == blank %}
+        {% break %}
+      {% endif %}
+    {% endfor %}
+
+    {% if sold_out %}
+      {% assign product_count = product_count | plus: 1 %}
+      <li><a href="{{ product.onlineStoreUrl | escape }}">{{ product.title | escape }}</a> ({{ entry[1] }} paid {% if entry[1] == 1 %}visit{% else %}visits{% endif %})</li>
+    {% endif %}
+  {% endfor %}
+{% endcapture %}
+
+{% if product_count == 0 %}
+  {% break %}
+{% endif %}
+
+{% capture subject %}Paid visits to {{ product_count }} sold-out {% if product_count == 1 %}product{% else %}products{% endif %}{% endcapture %}
+{% capture body %}
+  <p>When Mechanic checked on {{ day }}, Shopify had counted {{ total }} paid {% if total == 1 %}visit{% else %}visits{% endif %} to {{ shop.name | default: "your store" | escape }}.</p>
+  <p>These products are sold out now. Here’s how many paid visits started on their pages, counting only the top 20 product landing pages for paid traffic.</p>
+  <ul>{{ items }}</ul>
+  <p>Check where your ads send shoppers. You may want to point them to an available alternative until the product is back in stock.</p>
+  {% if shop.myshopify_domain != blank %}
+    <p><a href="{{ shop.admin_url | escape }}analytics">Open Shopify Analytics</a></p>
+  {% endif %}
+{% endcapture %}
+
+{% for recipient in recipients %}
+  {% assign address = recipient | strip %}
+  {% if address == blank %}
+    {% continue %}
+  {% endif %}
+
+  {% action "email" %}
+    {
+      "to": {{ address | json }},
+      "subject": {{ subject | json }},
+      "body": {{ body | strip | json }}
+    }
+  {% endaction %}
+{% endfor %}
