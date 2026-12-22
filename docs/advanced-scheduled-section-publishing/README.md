@@ -2,7 +2,7 @@
 
 **🚨 This is an advanced task, intended for technical users. For tasks like these, the Mechanic team only offers support with platform-level issues. For help with task-level issues (e.g. debugging, configuration, customization, monitoring, etc), see [Hire a Mechanic developer](https://learn.mechanic.dev/hire-a-developer).**
 
-Tags: Advanced, Publish, Schedule, Sections, Unpublish
+Tags: Advanced, Analytics, Publish, Schedule, Sections, Unpublish
 
 This advanced task allows you to schedule section publishing and unpublishing for your store. To use this task, enter a datetime to publish, a theme ID, and template names paired with one or more section IDs to publish or unpublish. If the configured datetime matches the current task run time at a scheduled 10 minute interval, then it will publish and/or unpublish the theme sections as configured.
 
@@ -17,7 +17,9 @@ This advanced task allows you to schedule section publishing and unpublishing fo
   "datetime_to_publish__required": null,
   "theme_id__number_required": null,
   "template_names_and_section_ids_to_publish__keyval_multiline": {},
-  "template_names_and_section_ids_to_unpublish__keyval_multiline": {}
+  "template_names_and_section_ids_to_unpublish__keyval_multiline": {},
+  "add_annotations_to_shopify_analytics__boolean": false,
+  "annotation_title": null
 }
 ```
 
@@ -54,6 +56,12 @@ _Example configuration_
 - Template names and section IDs to unpublish:
   - __index__
     - _234561bcdefa_
+
+## Optional Shopify Analytics annotations
+
+Turn on **Add annotations to Shopify Analytics** to mark a saved template only if at least one section changed state. Set an optional annotation title such as “Holiday hero published”. The description includes the template and theme ID. Choose your live theme if you want the marker to reflect a storefront change. Manual runs can make real changes too.
+
+Use Shopify API 2026-10 or later. Annotation access includes reading staff notes. In a time-based Shopify report, turn on **Show annotations** and include **Apps**. Only the creating app can remove its markers. Check the chart before retrying an uncertain write.
 
 ## Installing this task
 

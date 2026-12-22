@@ -1,0 +1,174 @@
+{
+  "docs": "Mark a change on your charts when you run a form, receive a webhook or hear from another Mechanic task. For example, mark when a partner sends a campaign or the warehouse changes its shipping cutoff.\n\nRun the task and enter a title (up to 75 characters) and optional description (up to 150). The marker uses the time Mechanic received the event. Keep private information out of both fields.\n\nFor automation, create a private Mechanic webhook with automatic event data on user/analytics/annotate or send a Mechanic event on that topic after a confirmed change. Send the fields as JSON, for example `{\"title\":\"Spring campaign sent\",\"type\":\"campaign\"}`. Keep the webhook URL secret. Every delivery adds a marker, so deduplicate retries at the source.\n\nUse any app-writable [Shopify annotation type](https://shopify.dev/docs/api/shopifyql/latest/syntax/annotate#annotation-categories-and-types), such as campaign or shipping_promotion. Omit the type for Custom → Other. Send the type alone without its category. Form entries use Other.\n\nUse Shopify API 2026-10 or later. Annotation access includes reading staff notes. In a time-based Shopify report, turn on **Show annotations** and include **Apps**. Only the creating app can remove its markers. Check the chart before retrying an uncertain write.",
+  "halt_action_run_sequence_on_error": false,
+  "name": "Mark a store change on Shopify Analytics charts",
+  "online_store_javascript": null,
+  "options": {
+    "title__userform": null,
+    "description__userform": null
+  },
+  "order_status_javascript": null,
+  "perform_action_runs_in_sequence": false,
+  "preview_event_definitions": [
+    {
+      "description": "New cutoff with a note",
+      "event_attributes": {
+        "topic": "mechanic/user/form",
+        "data": {
+          "title": "  Same-day shipping cutoff moved to 2 pm  ",
+          "description": "Applies to \"Express\" orders only."
+        }
+      },
+      "expected_actions": {
+        "shopify": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "description": "Title without a note",
+      "event_attributes": {
+        "topic": "mechanic/user/form",
+        "data": {
+          "title": "New checkout instructions"
+        }
+      },
+      "expected_actions": {
+        "shopify": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "description": "Maximum lengths",
+      "event_attributes": {
+        "topic": "mechanic/user/form",
+        "data": {
+          "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+          "description": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+        }
+      },
+      "expected_actions": {
+        "shopify": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "description": "Blank title",
+      "event_attributes": {
+        "topic": "mechanic/user/form",
+        "data": {
+          "title": "   "
+        }
+      },
+      "expected_actions": {}
+    },
+    {
+      "description": "Title too long",
+      "event_attributes": {
+        "topic": "mechanic/user/form",
+        "data": {
+          "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
+        }
+      },
+      "expected_actions": {}
+    },
+    {
+      "description": "Note too long",
+      "event_attributes": {
+        "topic": "mechanic/user/form",
+        "data": {
+          "title": "Cutoff changed",
+          "description": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+        }
+      },
+      "expected_actions": {}
+    },
+    {
+      "description": "A partner campaign",
+      "event_attributes": {
+        "topic": "user/analytics/annotate",
+        "data": {
+          "title": "Spring partner campaign",
+          "description": "Email sent to subscribers.",
+          "type": "campaign"
+        }
+      },
+      "expected_actions": {
+        "shopify": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "description": "Unexpected type",
+      "event_attributes": {
+        "topic": "user/analytics/annotate",
+        "data": {
+          "title": "Spring partner campaign",
+          "type": "invalid"
+        }
+      },
+      "expected_actions": {}
+    },
+    {
+      "description": "Missing title",
+      "event_attributes": {
+        "topic": "user/analytics/annotate",
+        "data": {}
+      },
+      "expected_actions": {}
+    },
+    {
+      "description": "Structured input",
+      "event_attributes": {
+        "topic": "user/analytics/annotate",
+        "data": {
+          "title": {
+            "customer": "Not plain text"
+          }
+        }
+      },
+      "expected_actions": {}
+    },
+    {
+      "description": "Shopify-only type",
+      "event_attributes": {
+        "topic": "user/analytics/annotate",
+        "data": {
+          "type": "app_installed",
+          "title": "Do not record"
+        }
+      },
+      "expected_actions": {}
+    },
+    {
+      "description": "Warehouse change",
+      "event_attributes": {
+        "topic": "user/analytics/annotate",
+        "data": {
+          "title": "New distribution center",
+          "type": "warehouse_change"
+        }
+      },
+      "expected_actions": {
+        "shopify": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "script": "{% comment %}\n  {{ options.title__userform }}\n  {{ options.description__userform }}\n{% endcomment %}\n{% assign payload = input %}\n{% assign activity = \"other\" %}\n{% if event.topic == \"user/analytics/annotate\" %}\n  {% assign source = event.source | split: \":\" | first %}\n  {% unless event.preview or source == \"webhook_token\" or source == \"task\" %}\n    {% break %}\n  {% endunless %}\n  {% assign payload = event.data %}\n  {% assign activity = payload.type | default: \"other\" %}\n  {% capture types %}\n    product_launch product_discontinuation collection_launch bundle_launch\n    preorder_launch in_person_event campaign brand_change\n    influencer_collaboration brand_collaboration channel_launch ad_spend_change\n    media_mention attribution_change checkout_offer amount_off_products_discount\n    free_shipping_discount buy_x_get_y_discount amount_off_order_discount seasonal_promotion\n    shipping_promotion loyalty_program_offer reward_program_offer subscription_program_offer\n    shop_cash_offer pricing_experiment supplier_change warehouse_change\n    fulfillment_service_change landing_page_launch store_redesign payment_method_change\n    retail_store_change popup_store revenue_milestone order_milestone\n    customer_milestone capital_funding expansion_milestone award_recognition\n    anniversary market_change tax_change loyalty_program_change\n    reward_program_change subscription_program_change retention_program_change return_program_change\n    external_event team_change other\n  {% endcapture %}\n  {% assign supported = types | split: \" \" %}\n  {% unless supported contains activity %}\n    {% log \"Skipped an unsupported activity.\" %}\n    {% break %}\n  {% endunless %}\n{% elsif event.topic != \"mechanic/user/form\" %}\n  {% break %}\n{% endif %}\n{% assign title = payload.title | strip %}\n{% assign note = payload.description | strip %}\n{% assign title_json = payload.title | json | slice: 0 %}\n{% assign note_json = payload.description | json | slice: 0 %}\n{% if title_json != '\"' or payload.description != nil and note_json != '\"' %}\n  {% log \"Expected plain text.\" %}\n  {% break %}\n{% endif %}\n{% if title == blank or title.size > 75 or note.size > 150 %}\n  {% log \"Enter a title of 1 to 75 characters and a note of up to 150 characters.\" %}\n  {% break %}\n{% endif %}\n{% assign marker = hash %}\n{% assign marker[\"title\"] = title %}\n{% assign marker[\"type\"] = activity %}\n{% assign marker[\"startedAt\"] = event.created_at %}\n{% if note != blank %}\n  {% assign marker[\"description\"] = note %}\n{% endif %}\n{% capture mutation %}\n  mutation MarkTimeline($input: AnalyticsAnnotationCreateInput!) {\n    analyticsAnnotationCreate(input: $input) {\n      analyticsAnnotation { id }\n      userErrors { field message }\n    }\n  }\n{% endcapture %}\n{% assign variables = hash %}\n{% assign variables[\"input\"] = marker %}\n{% action \"shopify\", query: mutation, variables: variables, __perform_event: false %}",
+  "subscriptions": [
+    "mechanic/user/form",
+    "user/analytics/annotate"
+  ],
+  "subscriptions_template": "mechanic/user/form\nuser/analytics/annotate",
+  "tags": [
+    "Analytics",
+    "Custom Webhook",
+    "Marketing",
+    "Timeline"
+  ]
+}

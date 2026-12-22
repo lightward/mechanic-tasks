@@ -264,6 +264,9 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Manage fulfillment shipment status using order tags](./manage-fulfillment-status-using-order-tags)
 * [Manage product market access by location stock status](./manage-product-market-access-by-location-stock-status)
 * [Manage tagging for a time-limited membership product](./manage-tagging-for-a-time-limited-membership-product)
+* [Mark a store change on Shopify Analytics charts](./mark-a-store-change-on-shopify-analytics-charts)
+* [Mark automatic discount changes on Shopify Analytics charts](./mark-automatic-discount-changes-on-shopify-analytics-charts)
+* [Mark bestseller stockouts on Shopify Analytics charts](./mark-bestseller-stockouts-on-shopify-analytics-charts)
 * [Mechanic tour task](./mechanic-tour-task)
 * [Monitor customer note for certain information](./monitor-customer-note-for-certain-information)
 * [Monitor for variants with zero price](./monitor-for-variants-with-zero-price)
@@ -445,10 +448,15 @@ This directory is built automatically. Each task's documentation is generated fr
 
 ### Analytics
 
+* [Advanced: Scheduled Price Changes](./advanced-scheduled-price-changes)
+* [Advanced: Scheduled section publishing](./advanced-scheduled-section-publishing)
 * [Demonstration, Tutorial: Query analytics data with ShopifyQL](./demonstration-query-analytics-data-with-shopifyql)
 * [Email your team about paid traffic to sold-out products](./email-your-team-about-paid-traffic-to-sold-out-products)
 * [Email your team when mobile checkout conversion drops](./email-your-team-when-mobile-checkout-conversion-drops)
 * [Email your team when product searches return no results](./email-your-team-when-product-searches-return-no-results)
+* [Mark a store change on Shopify Analytics charts](./mark-a-store-change-on-shopify-analytics-charts)
+* [Mark automatic discount changes on Shopify Analytics charts](./mark-automatic-discount-changes-on-shopify-analytics-charts)
+* [Mark bestseller stockouts on Shopify Analytics charts](./mark-bestseller-stockouts-on-shopify-analytics-charts)
 
 ### Archive
 
@@ -691,6 +699,7 @@ This directory is built automatically. Each task's documentation is generated fr
 ### Custom Webhook
 
 * [Email Mechanic form submissions](./email-mechanic-form-submissions)
+* [Mark a store change on Shopify Analytics charts](./mark-a-store-change-on-shopify-analytics-charts)
 * [Monitor for variants with zero price](./monitor-for-variants-with-zero-price)
 * [Save Mechanic form submissions to Shopify metaobjects](./save-mechanic-form-submissions-to-shopify-metaobjects)
 * [Save Mechanic form submissions to a Google Sheet](./save-mechanic-form-submissions-to-a-google-sheet)
@@ -840,6 +849,7 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Generate a discount code when a certain product is purchased](./generate-a-discount-code-when-a-certain-product-is-purchased)
 * [Generate a product discount when a voucher product is purchased](./generate-a-product-discount-when-a-voucher-product-is-purchased)
 * [Maintain discount percentage filters in variant metafields](./maintain-discount-percentage-filters-in-variant-metafields)
+* [Mark automatic discount changes on Shopify Analytics charts](./mark-automatic-discount-changes-on-shopify-analytics-charts)
 * [Reissue single-use discount codes after order cancellation](./reissue-single-use-discount-codes-after-order-cancellation)
 * [Send email when a discount is created](./send-email-when-a-discount-is-created)
 
@@ -1155,6 +1165,7 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Auto-tag customers that accept marketing](./auto-tag-customers-that-accept-marketing)
 * [Auto-tag orders with UTM parameters](./auto-tag-orders-with-utm-parameters)
 * [Generate a discount code when a certain product is purchased](./generate-a-discount-code-when-a-certain-product-is-purchased)
+* [Mark a store change on Shopify Analytics charts](./mark-a-store-change-on-shopify-analytics-charts)
 * [Send customers a reorder link X days after ordering](./send-customers-a-reorder-link-x-days-after-ordering)
 
 ### Markets
@@ -1372,6 +1383,7 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Get email alerts for out of stock products](./get-email-alerts-for-out-of-stock-products)
 * [Hide out-of-stock products](./hide-out-of-stock-products)
 * [Manage product market access by location stock status](./manage-product-market-access-by-location-stock-status)
+* [Mark bestseller stockouts on Shopify Analytics charts](./mark-bestseller-stockouts-on-shopify-analytics-charts)
 * [Move out-of-stock products to the end of a collection](./move-out-of-stock-products-to-the-end-of-a-collection)
 * [Send an email alert when a variant hits 0 total inventory](./send-an-email-alert-when-a-variant-hits-0-total-inventory)
 * [Tag products as in- or out-of-stock, by location ID](./tag-products-as-in-or-out-of-stock-by-location-id)
@@ -1489,6 +1501,7 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Make products unavailable, after the date/time stored in product metafields](./make-products-unavailable-after-the-date-time-stored-in-product-metafields)
 * [Manage product market access by location stock status](./manage-product-market-access-by-location-stock-status)
 * [Manage tagging for a time-limited membership product](./manage-tagging-for-a-time-limited-membership-product)
+* [Mark bestseller stockouts on Shopify Analytics charts](./mark-bestseller-stockouts-on-shopify-analytics-charts)
 * [Monitor for variants with zero price](./monitor-for-variants-with-zero-price)
 * [Notify a team when a tagged product is ordered](./notify-a-team-when-a-tagged-product-is-ordered)
 * [Publish back-in-stock products](./publish-back-in-stock-products)
@@ -1645,6 +1658,8 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Delete draft orders older than 30 days](./delete-draft-orders-older-than-30-days)
 * [Delete variants having a metafield date that has passed](./delete-variants-having-a-metafield-date-that-has-passed)
 * [Email customers a unique discount code, two weeks after order fulfillment](./email-customers-a-unique-discount-code-two-weeks-after-order-fulfillment)
+* [Mark automatic discount changes on Shopify Analytics charts](./mark-automatic-discount-changes-on-shopify-analytics-charts)
+* [Mark bestseller stockouts on Shopify Analytics charts](./mark-bestseller-stockouts-on-shopify-analytics-charts)
 * [Publish a certain collection, daily](./publish-a-certain-collection-daily)
 * [Receive a nightly out-of-stock report](./receive-a-nightly-out-of-stock-report)
 * [Remind customers after x days about unpaid orders](./remind-customers-after-x-days-about-unpaid-orders)
@@ -1707,6 +1722,7 @@ This directory is built automatically. Each task's documentation is generated fr
 * [Email your team about paid traffic to sold-out products](./email-your-team-about-paid-traffic-to-sold-out-products)
 * [Email your team when mobile checkout conversion drops](./email-your-team-when-mobile-checkout-conversion-drops)
 * [Email your team when product searches return no results](./email-your-team-when-product-searches-return-no-results)
+* [Mark bestseller stockouts on Shopify Analytics charts](./mark-bestseller-stockouts-on-shopify-analytics-charts)
 
 ### Signup
 
@@ -1827,6 +1843,9 @@ This directory is built automatically. Each task's documentation is generated fr
 
 ### Timeline
 
+* [Mark a store change on Shopify Analytics charts](./mark-a-store-change-on-shopify-analytics-charts)
+* [Mark automatic discount changes on Shopify Analytics charts](./mark-automatic-discount-changes-on-shopify-analytics-charts)
+* [Mark bestseller stockouts on Shopify Analytics charts](./mark-bestseller-stockouts-on-shopify-analytics-charts)
 * [Sync order timeline comments to the customer note](./sync-order-timeline-comments-to-the-customer-note)
 
 ### Tracking

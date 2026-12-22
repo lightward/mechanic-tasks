@@ -277,6 +277,25 @@
               "data"
             ],
             "additionalProperties": false
+          },
+          "expected_actions": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "count"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

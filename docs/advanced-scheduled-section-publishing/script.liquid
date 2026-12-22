@@ -3,6 +3,9 @@
 {% assign template_names_and_section_ids_to_publish = options.template_names_and_section_ids_to_publish__keyval_multiline %}
 {% assign template_names_and_section_ids_to_unpublish = options.template_names_and_section_ids_to_unpublish__keyval_multiline %}
 
+{% assign annotate = options.add_annotations_to_shopify_analytics__boolean %}
+{% assign annotation_title = options.annotation_title | strip %}
+
 {% assign template_names
   = template_names_and_section_ids_to_publish
   | keys
@@ -16,7 +19,7 @@
   | uniq
 %}
 
-{% if template_names == blank %}
+{% if template_names == blank and event.topic != "mechanic/actions/perform" %}
   {% error "Configure at least one template name and section ID to publish or unpublish." %}
   {% break %}
 {% endif %}
@@ -68,6 +71,32 @@
   {% endfor %}
 
 {% elsif event.topic == "mechanic/actions/perform" %}
+  {% unless action.type == "shopify" and action.run.ok == true %}
+    {% break %}
+  {% endunless %}
+  {% if action.meta.stage == "section_saved" %}
+    {% unless annotate and action.meta.template_path != blank and action.run.result.asset.key == action.meta.template_path %}
+      {% break %}
+    {% endunless %}
+    {% assign marker = hash %}
+    {% assign marker["type"] = "other" %}
+    {% assign marker["startedAt"] = event.created_at %}
+    {% assign marker["title"] = action.meta.title | default: "Theme sections updated" | truncate: 75 %}
+    {% assign marker["description"] = action.meta.template_path | append: " on theme " | append: action.meta.theme_id | truncate: 150 %}
+    {% capture mutation %}
+      mutation MarkTimeline($input: AnalyticsAnnotationCreateInput!) {
+        analyticsAnnotationCreate(input: $input) {
+          analyticsAnnotation { id }
+          userErrors { field message }
+        }
+      }
+    {% endcapture %}
+    {% assign variables = hash %}
+    {% assign variables["input"] = marker %}
+    {% action "shopify", query: mutation, variables: variables, __perform_event: false %}
+    {% break %}
+  {% endif %}
+
   {% comment %}
     -- NOTE: Shopify will throw a 404 error on the GET if the asset is not accessible, halting that action, so no error checking is needed here
   {% endcomment %}
@@ -76,7 +105,7 @@
   {% assign section_ids_to_publish = action.meta.section_ids_to_publish %}
   {% assign section_ids_to_unpublish = action.meta.section_ids_to_unpublish %}
 
-  {% unless template_path or event.preview %}
+  {% unless template_path %}
     {% comment %}
       -- stop processing if a meta value is not present (i.e. theme asset update actions)
     {% endcomment %}
@@ -85,10 +114,10 @@
 
   {% assign asset = action.run.result.asset %}
 
-  {% if event.preview %}
-    {% assign asset = hash %}
-    {% assign asset["value"] = hash | json %}
+  {% if asset.value == blank %}
+    {% break %}
   {% endif %}
+  {% assign changed = false %}
 
   {% assign asset_value = asset.value | parse_json %}
   {% assign section_names = asset_value.sections | keys %}
@@ -98,10 +127,16 @@
 
   {% for section_name in section_names %}
     {% if section_ids_to_publish contains section_name %}
+      {% if asset_value.sections[section_name].disabled == true %}
+        {% assign changed = true %}
+      {% endif %}
       {% assign matched_sections_to_publish = matched_sections_to_publish | push: section_name %}
       {% assign asset_value["sections"][section_name]["disabled"] = false %}
 
     {% elsif section_ids_to_unpublish contains section_name %}
+      {% unless asset_value.sections[section_name].disabled == true %}
+        {% assign changed = true %}
+      {% endunless %}
       {% assign matched_sections_to_unpublish = matched_sections_to_unpublish | push: section_name %}
       {% assign asset_value["sections"][section_name]["disabled"] = true %}
     {% endif %}
@@ -118,7 +153,15 @@
     {% break %}
   {% endunless %}
 
-  {% action "shopify" %}
+  {% assign meta = nil %}
+  {% if annotate and changed %}
+    {% assign meta = hash %}
+    {% assign meta["stage"] = "section_saved" %}
+    {% assign meta["template_path"] = template_path %}
+    {% assign meta["theme_id"] = theme_id %}
+    {% assign meta["title"] = annotation_title %}
+  {% endif %}
+  {% action "shopify", __meta: meta %}
     [
       "put",
       "/admin/themes/{{ theme_id }}/assets.json",
