@@ -1,0 +1,110 @@
+{% assign discount_id = options.automatic_discount_id__required | strip %}
+{% if event.preview and discount_id == blank %}
+  {% assign discount_id = "123" %}
+{% endif %}
+{% assign valid = discount_id | match: "\A[1-9][0-9]*\z" %}
+{% unless valid %}
+  {% error "Enter the numeric ID from the discount URL." %}
+  {% break %}
+{% endunless %}
+{% assign cache_key = "offer:" | append: task.id | append: ":" | append: discount_id %}
+{% if event.topic == "mechanic/actions/perform" %}
+  {% unless action.type == "shopify" and action.run.ok == true and action.run.result.errors == blank %}
+    {% break %}
+  {% endunless %}
+  {% if action.meta.stage == "terms" %}
+    {% assign receipt = action.run.result.data.analyticsAnnotationCreate %}
+    {% assign saved_id = receipt.analyticsAnnotation.id %}
+    {% if receipt.userErrors != empty or saved_id == blank %}
+      {% break %}
+    {% endif %}
+    {% if action.meta.state.status != blank and action.meta.id != blank %}
+      {% assign key = "offer:" | append: task.id | append: ":" | append: action.meta.id %}
+      {% action "cache", "set", key, action.meta.state, __perform_event: false %}
+    {% endif %}
+  {% endif %}
+  {% break %}
+{% endif %}
+{% assign gid = "gid://shopify/DiscountNode/" | append: discount_id %}
+{% capture query %}
+  query WatchOffer {
+    discountNode(id: {{ gid | json }}) {
+      discount {
+        __typename
+        ... on DiscountAutomaticBasic { title status summary discountClasses }
+        ... on DiscountAutomaticFreeShipping { title status summary }
+        ... on DiscountAutomaticBxgy { title status summary }
+      }
+    }
+  }
+{% endcapture %}
+{% assign result = query | shopify %}
+{% assign discount = result.data.discountNode.discount %}
+{% assign previous = cache[cache_key] %}
+{% if event.preview %}
+  {% assign discount = '{"__typename":"DiscountAutomaticFreeShipping","title":"Free delivery","status":"ACTIVE","summary":"Free shipping over $100"}' | parse_json %}
+  {% unless event.data.example == "first" %}
+    {% assign previous = '{"status":"ACTIVE","summary":"Free shipping over $75"}' | parse_json %}
+    {% if event.data.example == "same" %}
+      {% assign previous["summary"] = discount.summary %}
+    {% elsif event.data.example == "ended" %}
+      {% assign discount["status"] = "EXPIRED" %}
+    {% endif %}
+  {% endunless %}
+{% endif %}
+{% if result.errors != blank or discount.status == blank or discount.summary == blank %}
+  {% log "Could not read a supported automatic discount. Check the discount ID and type." %}
+  {% break %}
+{% endif %}
+{% assign state = hash %}
+{% assign state["status"] = discount.status %}
+{% assign state["summary"] = discount.summary %}
+{% assign change = nil %}
+{% if previous != blank %}
+  {% if previous.status == "ACTIVE" and state.status != "ACTIVE" %}
+    {% assign change = "Offer ended" %}
+  {% elsif previous.status != "ACTIVE" and state.status == "ACTIVE" %}
+    {% assign change = "Offer started" %}
+  {% elsif state.status == "ACTIVE" and previous.summary != state.summary %}
+    {% assign change = "Offer changed" %}
+  {% endif %}
+{% endif %}
+{% if change == nil %}
+  {% action "cache", "set", cache_key, state, __perform_event: false %}
+  {% break %}
+{% endif %}
+{% assign activity = "other" %}
+{% if discount.__typename contains "FreeShipping" %}
+  {% assign activity = "free_shipping_discount" %}
+{% elsif discount.__typename contains "Bxgy" %}
+  {% assign activity = "buy_x_get_y_discount" %}
+{% elsif discount.discountClasses.first == "PRODUCT" %}
+  {% assign activity = "amount_off_products_discount" %}
+{% elsif discount.discountClasses.first == "ORDER" %}
+  {% assign activity = "amount_off_order_discount" %}
+{% endif %}
+{% assign marker = hash %}
+{% assign marker["startedAt"] = event.created_at %}
+{% assign marker["type"] = activity %}
+{% assign marker["title"] = change | append: " — " | append: discount.title | truncate: 75 %}
+{% assign marker["description"] = state.summary | truncate: 150 %}
+{% if change == "Offer changed" %}
+  {% assign before = previous.summary | truncate: 65 %}
+  {% assign after = state.summary | truncate: 65 %}
+  {% assign marker["description"] = before | append: " → " | append: after %}
+{% endif %}
+{% assign meta = hash %}
+{% assign meta["stage"] = "terms" %}
+{% assign meta["id"] = discount_id %}
+{% assign meta["state"] = state %}
+{% capture mutation %}
+  mutation MarkTimeline($input: AnalyticsAnnotationCreateInput!) {
+    analyticsAnnotationCreate(input: $input) {
+      analyticsAnnotation { id }
+      userErrors { field message }
+    }
+  }
+{% endcapture %}
+{% assign variables = hash %}
+{% assign variables["input"] = marker %}
+{% action "shopify", query: mutation, variables: variables, __meta: meta %}

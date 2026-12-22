@@ -1,0 +1,213 @@
+{% assign prefix = "bestsellers:" | append: task.id | append: ":" %}
+{% if event.topic == "mechanic/actions/perform" %}
+  {% assign product_id = action.meta.product_id | append: "" %}
+  {% assign valid = product_id | match: "\A[0-9]+\z" %}
+  {% unless valid %}
+    {% break %}
+  {% endunless %}
+  {% assign cache_key = prefix | append: product_id %}
+  {% assign annotation_id = cache[cache_key] %}
+  {% unless action.type == "shopify" and action.run.ok == true and action.run.result.errors == blank %}
+    {% break %}
+  {% endunless %}
+  {% if action.meta.stage == "open" %}
+    {% assign receipt = action.run.result.data.analyticsAnnotationCreate %}
+    {% assign saved_id = receipt.analyticsAnnotation.id %}
+    {% if receipt.userErrors != empty or saved_id == blank %}
+      {% break %}
+    {% endif %}
+    {% if annotation_id == blank %}
+      {% action "cache", "set", cache_key, saved_id, __perform_event: false %}
+    {% endif %}
+  {% endif %}
+  {% if action.meta.stage == "close" %}
+    {% assign receipt = action.run.result.data.analyticsAnnotationUpdate %}
+    {% assign saved_id = receipt.analyticsAnnotation.id %}
+    {% if receipt.userErrors != empty or saved_id == blank %}
+      {% break %}
+    {% endif %}
+    {% if event.preview %}
+      {% assign annotation_id = action.meta.annotation_id %}
+    {% endif %}
+    {% if saved_id == annotation_id and saved_id == action.meta.annotation_id %}
+      {% action "cache", "del", cache_key, __perform_event: false %}
+    {% endif %}
+  {% endif %}
+  {% break %}
+{% endif %}
+{% capture query %}
+  query Bestsellers {
+    ranking: shopifyqlQuery(query: "FROM sales SHOW total_sales WHERE product_id IS NOT NULL GROUP BY product_id SINCE -30d UNTIL yesterday ORDER BY total_sales DESC LIMIT 5") {
+      parseErrors
+      tableData { rows }
+    }
+    store: shopifyqlQuery(query: "FROM sales SHOW total_sales SINCE -30d UNTIL yesterday") {
+      parseErrors
+      tableData { rows }
+    }
+  }
+{% endcapture %}
+{% assign result = query | shopify %}
+{% assign ranking = result.data.ranking %}
+{% assign store = result.data.store %}
+{% assign rows = ranking.tableData.rows %}
+{% assign total = store.tableData.rows.first.total_sales | times: 1.0 %}
+{% assign index_key = prefix | append: "watching" %}
+{% assign watching = cache[index_key] | default: array %}
+{% if event.preview %}
+  {% assign total = 1000 %}
+  {% assign rows = '[{"product_id":"123","total_sales":"180.00"}]' | parse_json %}
+  {% if event.data.example == "restored" %}
+    {% assign watching = array | push: "123" %}
+    {% assign rows = array %}
+  {% endif %}
+{% elsif result.errors != blank or ranking.parseErrors != blank or store.parseErrors != blank or rows == nil or store.tableData == nil %}
+  {% error "Shopify could not rank products. The timeline was left unchanged." %}
+  {% break %}
+{% endif %}
+
+{% assign sales = hash %}
+{% for row in rows %}
+  {% assign product_id = row.product_id | append: "" %}
+  {% assign valid = product_id | match: "\A[0-9]+\z" %}
+  {% assign amount = row.total_sales | times: 1.0 %}
+  {% if valid and amount > 0 %}
+    {% assign sales[product_id] = amount %}
+  {% endif %}
+{% endfor %}
+{% assign ids = sales | keys | concat: watching | uniq %}
+{% assign keep = array %}
+{% for product_id in ids %}
+  {% assign cache_key = prefix | append: product_id %}
+  {% assign annotation_id = cache[cache_key] %}
+  {% if event.preview and event.data.example == "restored" %}
+    {% assign annotation_id = "gid://shopify/AnalyticsAnnotation/123" %}
+  {% endif %}
+  {% if annotation_id != blank %}
+    {% assign keep = keep | push: product_id %}
+  {% elsif sales[product_id] == nil %}
+    {% continue %}
+  {% endif %}
+
+  {% assign cursor = nil %}
+  {% assign sold_out = nil %}
+  {% assign discontinued = false %}
+  {% assign gid = "gid://shopify/Product/" | append: product_id %}
+  {% for page in (1..10) %}
+    {% capture query %}
+      query CheckProduct {
+        product(id: {{ gid | json }}) {
+          title status onlineStoreUrl
+          variants(first: 250, after: {{ cursor | json }}) {
+            nodes { availableForSale }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    {% endcapture %}
+    {% assign result = query | shopify %}
+    {% assign product = result.data.product %}
+    {% if event.preview %}
+      {% assign product = '{"title":"Classic hoodie","status":"ACTIVE","onlineStoreUrl":"https://example.com/products/hoodie","variants":{"nodes":[{"availableForSale":false}],"pageInfo":{"hasNextPage":false}}}' | parse_json %}
+      {% if event.data.example == "available" or event.data.example == "restored" %}
+        {% assign product["variants"]["nodes"][0]["availableForSale"] = true %}
+      {% endif %}
+    {% else %}
+      {% assign fields = result.data | keys %}
+      {% unless result.errors == blank and fields contains "product" %}
+        {% break %}
+      {% endunless %}
+    {% endif %}
+    {% if product != nil and product.status == blank %}
+      {% break %}
+    {% endif %}
+    {% if product == nil or product.status == "ARCHIVED" or product.status == "DRAFT" or product.onlineStoreUrl == blank %}
+      {% assign discontinued = true %}
+      {% assign sold_out = false %}
+      {% break %}
+    {% endif %}
+    {% if product.status != "ACTIVE" or product.variants.nodes == blank %}
+      {% break %}
+    {% endif %}
+    {% assign complete = true %}
+    {% for variant in product.variants.nodes %}
+      {% if variant.availableForSale == true %}
+        {% assign sold_out = false %}
+        {% break %}
+      {% elsif variant.availableForSale != false %}
+        {% assign complete = false %}
+      {% endif %}
+    {% endfor %}
+    {% if sold_out == false or complete == false %}
+      {% break %}
+    {% elsif product.variants.pageInfo.hasNextPage == false %}
+      {% assign sold_out = true %}
+      {% break %}
+    {% elsif product.variants.pageInfo.endCursor == blank %}
+      {% break %}
+    {% endif %}
+    {% assign cursor = product.variants.pageInfo.endCursor %}
+  {% endfor %}
+  {% if sold_out == nil %}
+    {% log "Could not confirm availability for every variant. Skipping this product.", product_id: product_id %}
+    {% continue %}
+  {% endif %}
+  {% if sold_out and annotation_id == blank %}
+    {% assign keep = keep | push: product_id %}
+    {% assign title = "Sold out online — " | append: product.title %}
+    {% assign description = "Top 5 by total sales over the previous 30 days." %}
+    {% if total > 0 %}
+      {% assign share = sales[product_id] | times: 100.0 | divided_by: total | round: 1 %}
+      {% assign description = description | append: " Accounted for " | append: share | append: "% of store sales." %}
+    {% endif %}
+  {% endif %}
+  {% assign marker = hash %}
+  {% assign meta = hash %}
+  {% assign meta["product_id"] = product_id %}
+  {% if sold_out and annotation_id == blank %}
+    {% assign meta["stage"] = "open" %}
+    {% assign marker["startedAt"] = event.created_at %}
+    {% assign marker["endedAt"] = nil %}
+    {% assign marker["type"] = "other" %}
+    {% assign marker["title"] = title | truncate: 75 %}
+    {% assign marker["description"] = description | truncate: 150 %}
+    {% capture mutation %}
+      mutation MarkTimeline($input: AnalyticsAnnotationCreateInput!) {
+        analyticsAnnotationCreate(input: $input) {
+          analyticsAnnotation { id }
+          userErrors { field message }
+        }
+      }
+    {% endcapture %}
+    {% assign variables = hash %}
+    {% assign variables["input"] = marker %}
+    {% action "shopify", query: mutation, variables: variables, __meta: meta %}
+  {% elsif sold_out == false and annotation_id != blank %}
+    {% assign meta["stage"] = "close" %}
+    {% assign marker["endedAt"] = event.created_at %}
+    {% if discontinued %}
+      {% assign marker["description"] = "Monitoring ended because the product left the online store. A restock was not confirmed." %}
+    {% endif %}
+    {% capture mutation %}
+      mutation EndPeriod($id: ID!, $input: AnalyticsAnnotationUpdateInput!) {
+        analyticsAnnotationUpdate(id: $id, input: $input) {
+          analyticsAnnotation { id }
+          userErrors { field message }
+        }
+      }
+    {% endcapture %}
+    {% assign variables = hash %}
+    {% assign variables["id"] = annotation_id %}
+    {% assign variables["input"] = marker %}
+    {% assign meta["annotation_id"] = annotation_id %}
+    {% action "shopify", query: mutation, variables: variables, __meta: meta %}
+  {% elsif annotation_id != blank %}
+    {% comment %}Refresh the 60-day cache lifetime while this period is open.{% endcomment %}
+    {% action "cache", "set", cache_key, annotation_id, __perform_event: false %}
+  {% endif %}
+{% endfor %}
+{% if keep != blank %}
+  {% action "cache", "set", index_key, keep, __perform_event: false %}
+{% elsif watching != blank %}
+  {% action "cache", "del", index_key, __perform_event: false %}
+{% endif %}
