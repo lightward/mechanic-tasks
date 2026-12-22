@@ -44,7 +44,7 @@ Use **Try this task** in the Mechanic task library to get the ShopifyQL event al
 
 A new event uses the first reading as a starting point. The task sends a message when the rate goes from at or above the threshold to below it. You’ll only get another alert after the rate recovers and drops again.
 
-Mechanic normally checks every 10 minutes while the task is enabled. Shopify Analytics can take time to update. If there are no mobile checkouts to measure, Mechanic waits for a valid reading. A missing rate won’t count as 0%. On a low-traffic store, a single checkout can change the rate considerably.
+Mechanic normally checks every 2 minutes while the task is enabled. Shopify Analytics can take time to update. If there are no mobile checkouts to measure, Mechanic waits for a valid reading. A missing rate won’t count as 0%. On a low-traffic store, a single checkout can change the rate considerably.
 
 To review the last check or change the threshold, open **Settings → ShopifyQL events**. Changes to a shared event affect every task using it.
 
