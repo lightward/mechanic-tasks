@@ -24,6 +24,7 @@ Create a Shopify draft order from the cart submitted with a Mechanic storefront 
 
 ```liquid
 {{ options.mechanic_webhook_event_topic__required }}
+mechanic/actions/perform
 ```
 
 [Learn about event subscriptions in Mechanic](https://learn.mechanic.dev/core/tasks/subscriptions)
@@ -43,7 +44,13 @@ Shopify signs the customer context when rendering the form, and this task verifi
 
 The form acknowledges that the request was received. Draft order creation happens asynchronously; the task does not send an invoice or change/clear the cart. Notes include the form answers and uploaded file names, not the file contents. Use the email or Google Sheets/Drive task on the same webhook if you also want those files.
 
-Supports 1–100 ordinary variant lines, quantities, and line item properties. Subscription and bundle items are rejected for separate review. Cart discounts, shipping rates, and displayed prices are not copied. Submitted cart data is visitor input, not proof of a previous purchase. An explicit retry after an uncertain response can create another draft order.
+Supports 1–100 ordinary variant lines, quantities, and line item properties. Subscription and bundle items are rejected for separate review. Cart discounts, shipping rates, and displayed prices are not copied. Submitted cart data is visitor input, not proof of a previous purchase.
+
+### Repeated requests
+
+After checking the cart, the task increments a Mechanic cache counter for this form and submission. Only the first successful claim queues a draft. Repeated webhook deliveries with the same submission ID are skipped for up to 60 days. Clearing the cache or sending a new submission ID removes that protection.
+
+If creation fails or the outcome is unclear, search your draft notes for the submission ID and inspect the original Shopify action before doing anything else. Replaying the successful cache callback or Shopify action can create a duplicate. If no draft was created, review the request and create it manually.
 
 Form signing is configured automatically when you publish. A stale page refreshes its signed customer context through Shopify. If the task cannot verify that context, it stops without creating a draft order; it does not silently switch a signed-in customer to a guest.
 

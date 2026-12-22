@@ -3,11 +3,30 @@
   {{ options.form__storefrontform_required }}
   {{ options.email_field_key }}
 {% endcomment %}
-{% if event.topic != options.mechanic_webhook_event_topic__required %}{% break %}{% endif %}
-{% assign payload = event.data %}
+{% assign submission = event %}
+{% if event.topic == "mechanic/actions/perform" %}
+  {% if event.preview %}
+    {% assign claim = event.data %}
+    {% if claim == blank %}{% assign claim = '{"type":"cache","run":{"ok":true,"result":1}}' | parse_json %}{% endif %}
+  {% else %}
+    {% assign claim = action %}
+    {% assign submission = event.parent %}
+    {% unless submission.topic == options.mechanic_webhook_event_topic__required %}{% break %}{% endunless %}
+  {% endif %}
+  {% unless claim.type == "cache" %}{% break %}{% endunless %}
+  {% unless claim.run.ok == true %}
+    {% error "Could not check for a duplicate submission. Review this request before retrying." %}{% break %}
+  {% endunless %}
+  {% unless claim.run.result == 1 %}
+    {% log "This request has already been claimed. Check the first run and Shopify drafts before retrying." %}{% break %}
+  {% endunless %}
+{% elsif event.topic != options.mechanic_webhook_event_topic__required %}
+  {% break %}
+{% endif %}
+{% assign payload = submission.data %}
 {% if payload.body != nil %}{% assign payload = payload.body %}{% endif %}
-{% if event.preview %}
-  {% capture sample %}{"form":{"id":{{ options.form__storefrontform_required | default: "11111111-1111-4111-8111-111111111111" | json }},"revision":"1"},"submission_id":"22222222-2222-4222-8222-222222222222","cart":"{\"items\":[{\"variant_id\":\"1234567890\",\"quantity\":2,\"properties\":{\"Engraving\":\"Welcome\"}}]}","fields":{"name":"Pat Example","email":"pat@example.com","requirements":"Please quote for the items in my cart."}}{% endcapture %}
+{% if event.preview and payload.form == nil %}
+  {% capture sample %}{"form":{"id":{{ options.form__storefrontform_required | default: "11111111-1111-4111-8111-111111111111" | json }},"revision":"1"},"submission_id":"22222222-2222-4222-8222-222222222222","cart":"{\"items\":[{\"variant_id\":\"1234567890\",\"quantity\":2,\"properties\":{\"Engraving\":\"Welcome\"}}]}","fields":{"name":"Pat Example","email":"pat@example.test","requirements":"Please quote for the items in my cart."}}{% endcapture %}
   {% assign payload = sample | parse_json %}
 {% endif %}
 {% assign customer_id = nil %}
@@ -26,7 +45,7 @@
   {% assign customer = hash %}
   {% assign customer["id"] = "1234567890" %}
 {% else %}
-  {% assign customer = event.storefront_form_customer %}
+  {% assign customer = submission.storefront_form_customer %}
 {% endif %}
 {% unless customer %}{% assign invalid = true %}{% error "The form customer context could not be verified. Check that this is a cart form and Mechanic supports customer verification." %}{% break %}{% endunless %}
 {% assign customer_id = customer.id %}
@@ -101,6 +120,15 @@ Submission: {{ payload.submission_id }}
   {% assign draft["purchasingEntity"]["customerId"] = "gid://shopify/Customer/" | append: customer_id %}
 {% endif %}
 {% comment %}Shopify supplies current variant prices. Never accept submitted prices, discounts, tax exemptions or payment terms.{% endcomment %}
+{% comment %}Only the first atomic increment for this form submission may create a draft.{% endcomment %}
+{% capture key %}cart-quote:{{ payload.form.id }}:{{ payload.submission_id }}{% endcapture %}
+{% if event.topic != "mechanic/actions/perform" %}
+  {% action "cache" %}
+    { "incr": { "key": {{ key | json }}, "ttl": 5184000 } }
+  {% endaction %}
+  {% break %}
+{% endif %}
+{% if event.preview != true and claim.options.incr.key != key %}{% break %}{% endif %}
 {% action "shopify" %}
   mutation {
     draftOrderCreate(input: { {{ draft | graphql_arguments }} }) {
