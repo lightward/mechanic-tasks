@@ -42,7 +42,7 @@ Use **Try this task** in the Mechanic task library to install the task with its 
 
 ## When it runs
 
-Mechanic normally checks Shopify Analytics every 10 minutes while this task is enabled. The first reading that meets or exceeds your threshold triggers the task, even if you just enabled it. It resets at midnight in your store’s time zone. Shopify Analytics can take time to update.
+Mechanic normally checks Shopify Analytics every 2 minutes while this task is enabled. The first reading that meets or exceeds your threshold triggers the task, even if you just enabled it. It resets at midnight in your store’s time zone. Shopify Analytics can take time to update.
 
 To change the threshold or see the last check, open **Settings → ShopifyQL events**. Changing a shared event affects every task that uses it.
 
