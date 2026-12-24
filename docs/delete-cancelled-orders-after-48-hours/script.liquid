@@ -33,6 +33,15 @@
   {% endif %}
 {% elsif event.topic == "user/orders/delete_cancelled" %}
   {% assign order = shop.orders[event.data.order_id] %}
+  {% assign requested_id = event.data.order_id | append: "" %}
+  {% assign returned_id = order.id | append: "" %}
+  {% unless event.preview %}
+    {% if requested_id == blank or requested_id != returned_id %}
+      {% log "Could not verify the scheduled order ID. Skipping deletion." %}
+      {% break %}
+    {% endif %}
+  {% endunless %}
+
   {% if order.cancelled_at != blank or event.preview %}
     {
       "action": {
