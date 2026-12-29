@@ -43,7 +43,7 @@
 
 {% elsif first_variant_property != blank %}
   {%- capture query_fragment -%}
-    variants(first: 1) {
+    variants(first: 1, sortKey: POSITION) {
       nodes {
         {{ first_variant_property }}
       }

@@ -10,12 +10,13 @@
   {% assign refund["order"]["customer"]["tags"] = options.customer_tag_to_remove__required %}
 {% endif %}
 
-{% assign refunded_product_ids = refund.refund_line_items | map: "line_item" | map: "product_id" %}
-
+{% comment %}Convert the configured numbers to an array of strings for exact membership checks.{% endcomment %}
+{% assign target_product_ids = options.product_ids__number_array_required | join: "," | split: "," %}
 {% assign refund_qualifies = false %}
 
-{% for product_id in options.product_ids__number_array_required %}
-  {% if refunded_product_ids contains product_id %}
+{% for refund_line_item in refund.refund_line_items %}
+  {% assign product_id = refund_line_item.line_item.product_id | append: "" %}
+  {% if product_id != blank and target_product_ids contains product_id %}
     {% assign refund_qualifies = true %}
     {% break %}
   {% endif %}

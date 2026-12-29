@@ -19,8 +19,17 @@
 {% if fulfillment.status != "success" %}
   {% log message: "This task only sends emails for successful fulfillments.", fulfillment_status: fulfillment.status %}
 {% else %}
-  {% assign fulfillment_product_ids = fulfillment.line_items | map: "product_id" %}
-  {% unless fulfillment_product_ids contains options.required_product_id__number_required %}
+  {% assign target_product_id = options.required_product_id__number_required | append: "" %}
+  {% assign product_found = false %}
+  {% for line_item in fulfillment.line_items %}
+    {% assign product_id = line_item.product_id | append: "" %}
+    {% if target_product_id != blank and product_id == target_product_id %}
+      {% assign product_found = true %}
+      {% break %}
+    {% endif %}
+  {% endfor %}
+
+  {% unless product_found %}
     {% log message: "This fulfillment does not contain the configured product.", required_product_id: options.required_product_id__number_required %}
   {% else %}
     {% if fulfillment.order.email != blank %}

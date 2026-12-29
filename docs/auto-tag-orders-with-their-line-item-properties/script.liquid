@@ -44,6 +44,7 @@
         orders(
           first: 4
           after: {{ cursor | json }}
+          sortKey: PROCESSED_AT
           reverse: true
         ) {
           pageInfo {

@@ -16,8 +16,10 @@
 {% if event.preview %}
   {{ email_action }}
 {% else %}
+  {% assign target_variant_id = options.variant_id__number_required | append: "" %}
   {% for line_item in order.line_items %}
-    {% if line_item.variant_id == options.variant_id__number_required %}
+    {% assign variant_id = line_item.variant_id | append: "" %}
+    {% if target_variant_id != blank and variant_id == target_variant_id %}
       {{ email_action }}
       {% break %}
     {% endif %}

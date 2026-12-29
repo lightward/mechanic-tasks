@@ -28,6 +28,7 @@
 {% endif %}
 
 {% assign purchase_total = 0 %}
+{% assign target_product_id = options.only_count_this_product_id__number | append: "" %}
 
 {% assign orders_scope = order.customer.orders.any %}
 {% if options.only_count_paid_orders__boolean %}
@@ -40,7 +41,8 @@
   {% endif %}
 
   {% for line_item in some_order.line_items %}
-    {% if options.only_count_this_product_id__number != blank and line_item.product_id != options.only_count_this_product_id__number %}
+    {% assign product_id = line_item.product_id | append: "" %}
+    {% if target_product_id != blank and product_id != target_product_id %}
       {% continue %}
     {% endif %}
 
