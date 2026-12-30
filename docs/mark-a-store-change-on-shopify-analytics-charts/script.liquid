@@ -1,0 +1,66 @@
+{% comment %}
+  {{ options.title__userform }}
+  {{ options.description__userform }}
+{% endcomment %}
+{% assign payload = input %}
+{% assign activity = "other" %}
+{% if event.topic == "user/analytics/annotate" %}
+  {% assign source = event.source | split: ":" | first %}
+  {% unless event.preview or source == "webhook_token" or source == "task" %}
+    {% break %}
+  {% endunless %}
+  {% assign payload = event.data %}
+  {% assign activity = payload.type | default: "other" %}
+  {% capture types %}
+    product_launch product_discontinuation collection_launch bundle_launch
+    preorder_launch in_person_event campaign brand_change
+    influencer_collaboration brand_collaboration channel_launch ad_spend_change
+    media_mention attribution_change checkout_offer amount_off_products_discount
+    free_shipping_discount buy_x_get_y_discount amount_off_order_discount seasonal_promotion
+    shipping_promotion loyalty_program_offer reward_program_offer subscription_program_offer
+    shop_cash_offer pricing_experiment supplier_change warehouse_change
+    fulfillment_service_change landing_page_launch store_redesign payment_method_change
+    retail_store_change popup_store revenue_milestone order_milestone
+    customer_milestone capital_funding expansion_milestone award_recognition
+    anniversary market_change tax_change loyalty_program_change
+    reward_program_change subscription_program_change retention_program_change return_program_change
+    external_event team_change other
+  {% endcapture %}
+  {% assign supported = types | split: " " %}
+  {% unless supported contains activity %}
+    {% log "Skipped an unsupported activity." %}
+    {% break %}
+  {% endunless %}
+{% elsif event.topic != "mechanic/user/form" %}
+  {% break %}
+{% endif %}
+{% assign title = payload.title | strip %}
+{% assign note = payload.description | strip %}
+{% assign title_json = payload.title | json | slice: 0 %}
+{% assign note_json = payload.description | json | slice: 0 %}
+{% if title_json != '"' or payload.description != nil and note_json != '"' %}
+  {% log "Expected plain text." %}
+  {% break %}
+{% endif %}
+{% if title == blank or title.size > 75 or note.size > 150 %}
+  {% log "Enter a title of 1 to 75 characters and a note of up to 150 characters." %}
+  {% break %}
+{% endif %}
+{% assign marker = hash %}
+{% assign marker["title"] = title %}
+{% assign marker["type"] = activity %}
+{% assign marker["startedAt"] = event.created_at %}
+{% if note != blank %}
+  {% assign marker["description"] = note %}
+{% endif %}
+{% capture mutation %}
+  mutation MarkTimeline($input: AnalyticsAnnotationCreateInput!) {
+    analyticsAnnotationCreate(input: $input) {
+      analyticsAnnotation { id }
+      userErrors { field message }
+    }
+  }
+{% endcapture %}
+{% assign variables = hash %}
+{% assign variables["input"] = marker %}
+{% action "shopify", query: mutation, variables: variables, __perform_event: false %}

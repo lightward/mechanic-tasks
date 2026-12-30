@@ -10,8 +10,84 @@
 {% assign skus_to_exclude = options.skus_to_exclude__array %}
 {% assign do_not_restore_prices_on_reset = options.do_not_restore_prices_on_reset__boolean %}
 
+{% assign annotate = options.add_annotations_to_shopify_analytics__boolean %}
+{% assign annotation_title = options.annotation_title | strip %}
+
+{% if event.topic == "mechanic/actions/perform" %}
+  {% unless annotate and action.type == "shopify" and action.run.ok == true and action.meta.price_id != blank and action.run.result.errors == blank %}
+    {% break %}
+  {% endunless %}
+  {% assign cache_key = "price:" | append: task.id | append: ":" | append: action.meta.price_id %}
+  {% assign annotation_id = cache[cache_key] %}
+  {% if action.meta.stage == "price_created" %}
+    {% assign receipt = action.run.result.data.analyticsAnnotationCreate %}
+    {% assign saved_id = receipt.analyticsAnnotation.id %}
+    {% if receipt.userErrors != empty or saved_id == blank %}
+      {% break %}
+    {% endif %}
+    {% if annotation_id == blank %}
+      {% action "cache", "set", cache_key, saved_id, __perform_event: false %}
+    {% endif %}
+  {% endif %}
+  {% assign batch = action.run.result.data.productVariantsBulkUpdate %}
+  {% unless batch.userErrors == empty and batch.product.id != blank and batch.product.id == action.meta.batch_product and batch.productVariants.first.id != blank %}
+    {% break %}
+  {% endunless %}
+  {% assign meta = hash %}
+  {% assign meta["price_id"] = action.meta.price_id %}
+  {% assign marker = hash %}
+  {% if action.meta.stage == "start" and annotation_id == blank %}
+    {% assign meta["stage"] = "price_created" %}
+    {% assign marker["type"] = "seasonal_promotion" %}
+    {% assign marker["title"] = action.meta.title | default: "Scheduled price promotion" | truncate: 75 %}
+    {% assign marker["startedAt"] = event.created_at %}
+    {% assign marker["description"] = "First price batch confirmed. Promotion " | append: action.meta.price_id | truncate: 150 %}
+    {% assign end_time = action.meta.end | date: "%s" | plus: 0 %}
+    {% assign start_time = event.created_at | date: "%s" | plus: 0 %}
+    {% if end_time > start_time %}
+      {% assign marker["endedAt"] = action.meta.end | date: "%FT%T%:z" %}
+    {% endif %}
+    {% capture mutation %}
+      mutation MarkTimeline($input: AnalyticsAnnotationCreateInput!) {
+        analyticsAnnotationCreate(input: $input) {
+          analyticsAnnotation { id }
+          userErrors { field message }
+        }
+      }
+    {% endcapture %}
+    {% assign variables = hash %}
+    {% assign variables["input"] = marker %}
+    {% action "shopify", query: mutation, variables: variables, __meta: meta %}
+  {% elsif action.meta.stage == "end" %}
+    {% if event.preview %}
+      {% assign annotation_id = "gid://shopify/AnalyticsAnnotation/123" %}
+    {% endif %}
+    {% if annotation_id != blank %}
+      {% assign marker["endedAt"] = event.created_at %}
+      {% assign marker["description"] = "First price and rollback batches confirmed. Promotion " | append: action.meta.price_id | truncate: 150 %}
+      {% capture mutation %}
+        mutation EndPeriod($id: ID!, $input: AnalyticsAnnotationUpdateInput!) {
+          analyticsAnnotationUpdate(id: $id, input: $input) {
+            analyticsAnnotation { id }
+            userErrors { field message }
+          }
+        }
+      {% endcapture %}
+      {% assign variables = hash %}
+      {% assign variables["id"] = annotation_id %}
+      {% assign variables["input"] = marker %}
+      {% action "shopify", query: mutation, variables: variables, __perform_event: false %}
+    {% endif %}
+  {% endif %}
+  {% break %}
+{% endif %}
+
 {%- capture task_admin_link -%}
-  <a href="{{ shop.admin_url }}apps/mechanic/tasks/{{ task.id }}">{{ task.name }}</a>
+  {% if event.preview and shop.myshopify_domain == blank %}
+    {{ task.name | escape }}
+  {% else %}
+    <a href="{{ shop.admin_url }}apps/mechanic/tasks/{{ task.id }}">{{ task.name | escape }}</a>
+  {% endif %}
 {%- endcapture -%}
 
 {% comment %}
@@ -161,6 +237,9 @@
       {% assign price_change_event = hash %}
 
       {% assign price_change_event["status"] = "scheduled" %}
+      {% if annotate %}
+        {% assign price_change_event["annotation_title"] = annotation_title %}
+      {% endif %}
       {% assign price_change_event["start"] = start_datetime_s | date: "%FT%H:%M%z" %}
       {% assign price_change_event["end"] = end_datetime_s | date: "%FT%H:%M%z" %}
       {% assign price_change_event["set_compare_at_prices"] = set_compare_at_prices %}
@@ -179,7 +258,7 @@
 
       {% assign price_change_events[price_change_event_id] = price_change_event %}
 
-      {% action "shopify" %}
+      {% action "shopify", __perform_event: false %}
         mutation {
           metafieldsSet(
             metafields: [
@@ -219,7 +298,7 @@
         -- schedule start and end events
       {% endcomment %}
 
-      {% action "event" %}
+      {% action "event", __perform_event: false %}
         {
           "topic": "user/price_changes/start",
           "task_id": {{ task.id | json }},
@@ -230,7 +309,7 @@
         }
       {% endaction %}
 
-      {% action "event" %}
+      {% action "event", __perform_event: false %}
         {
           "topic": "user/price_changes/end",
           "task_id": {{ task.id | json }},
@@ -265,7 +344,7 @@
         <em><strong>Note:</strong> To cancel this event while it is still scheduled or ongoing, use the "cancel" keyword along with the price change event ID when running the task.</em>
       {% endcapture %}
 
-      {% action "email" %}
+      {% action "email", __perform_event: false %}
         {
           "to": {{ email_recipients | json }},
           "subject": {{ email_subject | json }},
@@ -309,7 +388,7 @@
         {% endcapture %}
       {% endif %}
 
-      {% action "email" %}
+      {% action "email", __perform_event: false %}
         {
           "to": {{ email_recipients | json }},
           "subject": "All price change events as of {{ "now" | date: "%F" }}",
@@ -320,7 +399,7 @@
       {% endaction %}
 
     {% when "reset" %}
-      {% action "event" %}
+      {% action "event", __perform_event: false %}
         {
           "topic": "user/price_changes/reset",
           "task_id": {{ task.id | json }}
@@ -345,7 +424,7 @@
           {% assign price_change_event["status"] = "cancelled" %}
           {% assign price_change_events[price_change_event_id] = price_change_event %}
 
-          {% action "shopify" %}
+          {% action "shopify", __perform_event: false %}
             mutation {
               metafieldsSet(
                 metafields: [
@@ -403,7 +482,7 @@
             <strong>Exclude products tagged with:</strong> {{ price_change_event["exclude_products_tagged_with"] | join: ", " | default: "n/a" }}
           {% endcapture %}
 
-          {% action "email" %}
+          {% action "email", __perform_event: false %}
             {
               "to": {{ email_recipients | json }},
               "subject": {{ email_subject | json }},
@@ -418,7 +497,7 @@
             -- price change event in progress, so we have to revert the price changes to properly cancel it
           {% endcomment %}
 
-          {% action "event" %}
+          {% action "event", __perform_event: false %}
             {
               "topic": "user/price_changes/end",
               "task_id": {{ task.id | json }},
@@ -767,7 +846,7 @@
     {% assign groups_of_metafield_set_inputs = metafield_set_inputs | in_groups_of: 25, fill_with: false %}
 
     {% for group_of_metafield_set_inputs in groups_of_metafield_set_inputs %}
-      {% action "shopify" %}
+      {% action "shopify", __perform_event: false %}
         mutation {
           metafieldsSet(
             metafields: {{ group_of_metafield_set_inputs | graphql_arguments }}
@@ -797,7 +876,18 @@
   {% endif %}
 
   {% for keyval in variant_inputs_by_product %}
-    {% action "shopify" %}
+    {% assign meta = nil %}
+    {% assign confirm_batch = false %}
+    {% if annotate and forloop.first %}
+      {% assign confirm_batch = true %}
+      {% assign meta = hash %}
+      {% assign meta["stage"] = "start" %}
+      {% assign meta["price_id"] = price_change_event_id %}
+      {% assign meta["batch_product"] = keyval[0] %}
+      {% assign meta["title"] = price_change_event.annotation_title %}
+      {% assign meta["end"] = price_change_event.end %}
+    {% endif %}
+    {% action "shopify", __meta: meta, __perform_event: confirm_batch %}
       mutation {
         productVariantsBulkUpdate(
           productId: {{ keyval[0] | json }}
@@ -831,7 +921,7 @@
   {% assign price_change_event["status"] = "ongoing" %}
   {% assign price_change_events[price_change_event_id] = price_change_event %}
 
-  {% action "shopify" %}
+  {% action "shopify", __perform_event: false %}
     mutation {
       metafieldsSet(
         metafields: [
@@ -891,7 +981,7 @@
     <em><strong>Note:</strong> To cancel this event while it is ongoing, use the "cancel" keyword along with the price change event ID when running the task.</em>
   {% endcapture %}
 
-  {% action "email" %}
+  {% action "email", __perform_event: false %}
     {
       "to": {{ email_recipients | json }},
       "subject": {{ email_subject | json }},
@@ -1087,7 +1177,18 @@
   {% endcomment %}
 
   {% for keyval in variant_inputs_by_product %}
-    {% action "shopify" %}
+    {% assign meta = nil %}
+    {% assign confirm_batch = false %}
+    {% if annotate and forloop.first %}
+      {% assign confirm_batch = true %}
+      {% assign meta = hash %}
+      {% assign meta["stage"] = "end" %}
+      {% assign meta["price_id"] = price_change_event_id %}
+      {% assign meta["batch_product"] = keyval[0] %}
+      {% assign meta["title"] = price_change_event.annotation_title %}
+      {% assign meta["end"] = price_change_event.end %}
+    {% endif %}
+    {% action "shopify", __meta: meta, __perform_event: confirm_batch %}
       mutation {
         productVariantsBulkUpdate(
           productId: {{ keyval[0] | json }}
@@ -1118,7 +1219,7 @@
     {% assign groups_of_metafield_delete_inputs = metafield_delete_inputs | in_groups_of: 250, fill_with: false %}
 
     {% for group_of_metafield_delete_inputs in groups_of_metafield_delete_inputs %}
-      {% action "shopify" %}
+      {% action "shopify", __perform_event: false %}
         mutation {
           metafieldsDelete(
             metafields: {{ group_of_metafield_delete_inputs | graphql_arguments }}
@@ -1144,7 +1245,7 @@
 
   {% assign price_change_events[price_change_event_id] = price_change_event %}
 
-  {% action "shopify" %}
+  {% action "shopify", __perform_event: false %}
     mutation {
       metafieldsSet(
         metafields: [
@@ -1206,7 +1307,7 @@
     <strong>Exclude products tagged with:</strong> {{ price_change_event["exclude_products_tagged_with"] | join: ", " | default: "n/a" }}
   {% endcapture %}
 
-  {% action "email" %}
+  {% action "email", __perform_event: false %}
     {
       "to": {{ email_recipients | json }},
       "subject": {{ email_subject | json }},
@@ -1368,7 +1469,7 @@
 
   {% else %}
     {% for keyval in variant_inputs_by_product %}
-      {% action "shopify" %}
+      {% action "shopify", __perform_event: false %}
         mutation {
           productVariantsBulkUpdate(
             productId: {{ keyval[0] | json }}
@@ -1400,7 +1501,7 @@
     {% assign groups_of_metafield_delete_inputs = metafield_delete_inputs | in_groups_of: 250, fill_with: false %}
 
     {% for group_of_metafield_delete_inputs in groups_of_metafield_delete_inputs %}
-      {% action "shopify" %}
+      {% action "shopify", __perform_event: false %}
         mutation {
           metafieldsDelete(
             metafields: {{ group_of_metafield_delete_inputs | graphql_arguments }}
@@ -1425,7 +1526,7 @@
   {% endcomment %}
 
   {% if shop.metafield != blank %}
-    {% action "shopify" %}
+    {% action "shopify", __perform_event: false %}
       mutation {
         metafieldsDelete(
           metafields: [
@@ -1464,7 +1565,7 @@
     {% endif %}
   {% endcapture %}
 
-  {% action "email" %}
+  {% action "email", __perform_event: false %}
     {
       "to": {{ email_recipients | json }},
       "subject": {{ email_subject | json }},

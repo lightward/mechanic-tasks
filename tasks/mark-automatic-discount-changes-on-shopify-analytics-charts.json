@@ -1,0 +1,171 @@
+{
+  "docs": "See when an automatic offer starts, ends or changes. A change in the free shipping minimum, for instance, can help explain a shift in average order value.\n\nEnter the numeric ID from the end of the discount’s Shopify admin URL. Choose one automatic amount off, Buy X Get Y or free shipping discount per task. Mechanic checks the offer every hour and records changes to its active status or Shopify’s public summary. The title and summary are visible on the chart. Keep them free of private information.\n\nThe first check sets a baseline. A missing or deleted discount cannot confirm an end. App-defined discounts and codes are skipped. Changes between checks can be missed. After 60 days without checks or a cache clear, the next check sets a fresh baseline.\n\nUse Shopify API 2026-10 or later. Annotation access includes reading staff notes. In a time-based Shopify report, turn on **Show annotations** and include **Apps**. Only the creating app can remove its markers. Check the chart before retrying an uncertain write.",
+  "halt_action_run_sequence_on_error": false,
+  "name": "Mark automatic discount changes on Shopify Analytics charts",
+  "online_store_javascript": null,
+  "options": {
+    "automatic_discount_id__required": null
+  },
+  "order_status_javascript": null,
+  "perform_action_runs_in_sequence": false,
+  "preview_event_definitions": [
+    {
+      "description": "New baseline",
+      "event_attributes": {
+        "topic": "mechanic/scheduler/hourly",
+        "data": {
+          "example": "first"
+        }
+      },
+      "expected_actions": {
+        "cache": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "description": "Threshold changed",
+      "event_attributes": {
+        "topic": "mechanic/scheduler/hourly",
+        "data": {
+          "example": "changed"
+        }
+      },
+      "expected_actions": {
+        "shopify": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "description": "Offer unchanged",
+      "event_attributes": {
+        "topic": "mechanic/scheduler/hourly",
+        "data": {
+          "example": "same"
+        }
+      },
+      "expected_actions": {
+        "cache": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "description": "Offer ended",
+      "event_attributes": {
+        "topic": "mechanic/scheduler/hourly",
+        "data": {
+          "example": "ended"
+        }
+      },
+      "expected_actions": {
+        "shopify": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "description": "Save confirmed terms",
+      "event_attributes": {
+        "topic": "mechanic/actions/perform",
+        "data": {
+          "type": "shopify",
+          "meta": {
+            "stage": "terms",
+            "id": "123",
+            "state": {
+              "status": "ACTIVE",
+              "summary": "Free shipping over $100"
+            }
+          },
+          "run": {
+            "ok": true,
+            "result": {
+              "data": {
+                "analyticsAnnotationCreate": {
+                  "analyticsAnnotation": {
+                    "id": "gid://shopify/AnalyticsAnnotation/123"
+                  },
+                  "userErrors": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected_actions": {
+        "cache": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "description": "Creation failed",
+      "event_attributes": {
+        "topic": "mechanic/actions/perform",
+        "data": {
+          "type": "shopify",
+          "meta": {
+            "stage": "terms",
+            "id": "123",
+            "state": {
+              "status": "ACTIVE",
+              "summary": "Free shipping over $100"
+            }
+          },
+          "run": {
+            "ok": false,
+            "result": {
+              "data": {}
+            }
+          }
+        }
+      },
+      "expected_actions": {}
+    },
+    {
+      "description": "Ignore unrelated callbacks",
+      "event_attributes": {
+        "topic": "mechanic/actions/perform",
+        "data": {
+          "type": "shopify",
+          "meta": {
+            "stage": "unrelated",
+            "id": "123",
+            "state": {
+              "status": "ACTIVE",
+              "summary": "Free shipping over $100"
+            }
+          },
+          "run": {
+            "ok": true,
+            "result": {
+              "data": {
+                "analyticsAnnotationCreate": {
+                  "analyticsAnnotation": {
+                    "id": "gid://shopify/AnalyticsAnnotation/123"
+                  },
+                  "userErrors": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected_actions": {}
+    }
+  ],
+  "script": "{% assign discount_id = options.automatic_discount_id__required | strip %}\n{% if event.preview and discount_id == blank %}\n  {% assign discount_id = \"123\" %}\n{% endif %}\n{% assign valid = discount_id | match: \"\\A[1-9][0-9]*\\z\" %}\n{% unless valid %}\n  {% error \"Enter the numeric ID from the discount URL.\" %}\n  {% break %}\n{% endunless %}\n{% assign cache_key = \"offer:\" | append: task.id | append: \":\" | append: discount_id %}\n{% if event.topic == \"mechanic/actions/perform\" %}\n  {% unless action.type == \"shopify\" and action.run.ok == true and action.run.result.errors == blank %}\n    {% break %}\n  {% endunless %}\n  {% if action.meta.stage == \"terms\" %}\n    {% assign receipt = action.run.result.data.analyticsAnnotationCreate %}\n    {% assign saved_id = receipt.analyticsAnnotation.id %}\n    {% if receipt.userErrors != empty or saved_id == blank %}\n      {% break %}\n    {% endif %}\n    {% if action.meta.state.status != blank and action.meta.id != blank %}\n      {% assign key = \"offer:\" | append: task.id | append: \":\" | append: action.meta.id %}\n      {% action \"cache\", \"set\", key, action.meta.state, __perform_event: false %}\n    {% endif %}\n  {% endif %}\n  {% break %}\n{% endif %}\n{% assign gid = \"gid://shopify/DiscountNode/\" | append: discount_id %}\n{% capture query %}\n  query WatchOffer {\n    discountNode(id: {{ gid | json }}) {\n      discount {\n        __typename\n        ... on DiscountAutomaticBasic { title status summary discountClasses }\n        ... on DiscountAutomaticFreeShipping { title status summary }\n        ... on DiscountAutomaticBxgy { title status summary }\n      }\n    }\n  }\n{% endcapture %}\n{% assign result = query | shopify %}\n{% assign discount = result.data.discountNode.discount %}\n{% assign previous = cache[cache_key] %}\n{% if event.preview %}\n  {% assign discount = '{\"__typename\":\"DiscountAutomaticFreeShipping\",\"title\":\"Free delivery\",\"status\":\"ACTIVE\",\"summary\":\"Free shipping over $100\"}' | parse_json %}\n  {% unless event.data.example == \"first\" %}\n    {% assign previous = '{\"status\":\"ACTIVE\",\"summary\":\"Free shipping over $75\"}' | parse_json %}\n    {% if event.data.example == \"same\" %}\n      {% assign previous[\"summary\"] = discount.summary %}\n    {% elsif event.data.example == \"ended\" %}\n      {% assign discount[\"status\"] = \"EXPIRED\" %}\n    {% endif %}\n  {% endunless %}\n{% endif %}\n{% if result.errors != blank or discount.status == blank or discount.summary == blank %}\n  {% log \"Could not read a supported automatic discount. Check the discount ID and type.\" %}\n  {% break %}\n{% endif %}\n{% assign state = hash %}\n{% assign state[\"status\"] = discount.status %}\n{% assign state[\"summary\"] = discount.summary %}\n{% assign change = nil %}\n{% if previous != blank %}\n  {% if previous.status == \"ACTIVE\" and state.status != \"ACTIVE\" %}\n    {% assign change = \"Offer ended\" %}\n  {% elsif previous.status != \"ACTIVE\" and state.status == \"ACTIVE\" %}\n    {% assign change = \"Offer started\" %}\n  {% elsif state.status == \"ACTIVE\" and previous.summary != state.summary %}\n    {% assign change = \"Offer changed\" %}\n  {% endif %}\n{% endif %}\n{% if change == nil %}\n  {% action \"cache\", \"set\", cache_key, state, __perform_event: false %}\n  {% break %}\n{% endif %}\n{% assign activity = \"other\" %}\n{% if discount.__typename contains \"FreeShipping\" %}\n  {% assign activity = \"free_shipping_discount\" %}\n{% elsif discount.__typename contains \"Bxgy\" %}\n  {% assign activity = \"buy_x_get_y_discount\" %}\n{% elsif discount.discountClasses.first == \"PRODUCT\" %}\n  {% assign activity = \"amount_off_products_discount\" %}\n{% elsif discount.discountClasses.first == \"ORDER\" %}\n  {% assign activity = \"amount_off_order_discount\" %}\n{% endif %}\n{% assign marker = hash %}\n{% assign marker[\"startedAt\"] = event.created_at %}\n{% assign marker[\"type\"] = activity %}\n{% assign marker[\"title\"] = change | append: \" — \" | append: discount.title | truncate: 75 %}\n{% assign marker[\"description\"] = state.summary | truncate: 150 %}\n{% if change == \"Offer changed\" %}\n  {% assign before = previous.summary | truncate: 65 %}\n  {% assign after = state.summary | truncate: 65 %}\n  {% assign marker[\"description\"] = before | append: \" → \" | append: after %}\n{% endif %}\n{% assign meta = hash %}\n{% assign meta[\"stage\"] = \"terms\" %}\n{% assign meta[\"id\"] = discount_id %}\n{% assign meta[\"state\"] = state %}\n{% capture mutation %}\n  mutation MarkTimeline($input: AnalyticsAnnotationCreateInput!) {\n    analyticsAnnotationCreate(input: $input) {\n      analyticsAnnotation { id }\n      userErrors { field message }\n    }\n  }\n{% endcapture %}\n{% assign variables = hash %}\n{% assign variables[\"input\"] = marker %}\n{% action \"shopify\", query: mutation, variables: variables, __meta: meta %}",
+  "subscriptions": [
+    "mechanic/scheduler/hourly",
+    "mechanic/actions/perform"
+  ],
+  "subscriptions_template": "mechanic/scheduler/hourly\nmechanic/actions/perform",
+  "tags": [
+    "Analytics",
+    "Discounts",
+    "Schedule",
+    "Timeline"
+  ]
+}

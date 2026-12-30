@@ -2,7 +2,7 @@
 
 **🚨 This is an advanced task, intended for technical users. For tasks like these, the Mechanic team only offers support with platform-level issues. For help with task-level issues (e.g. debugging, configuration, customization, monitoring, etc), see [Hire a Mechanic developer](https://learn.mechanic.dev/hire-a-developer).**
 
-Tags: Advanced, Discounts, Price, Products, Sale, Schedule
+Tags: Advanced, Analytics, Discounts, Price, Products, Sale, Schedule
 
 This advanced task allows you to schedule price change events for your store, useful for seasonal and flash sales. To use this task, configure a price change event using the task options, save the task and run it manually, and then enter a keyword of **schedule** in the dialog that appears. An email summary with the price change event ID will be sent upon successful scheduling.
 
@@ -23,7 +23,9 @@ This advanced task allows you to schedule price change events for your store, us
   "sku_discount": null,
   "exclude_products_tagged_with__array": null,
   "skus_to_exclude__array": null,
-  "do_not_restore_prices_on_reset__boolean": false
+  "do_not_restore_prices_on_reset__boolean": false,
+  "add_annotations_to_shopify_analytics__boolean": false,
+  "annotation_title": null
 }
 ```
 
@@ -36,6 +38,9 @@ mechanic/user/text
 user/price_changes/start
 user/price_changes/end
 user/price_changes/reset
+{% if options.add_annotations_to_shopify_analytics__boolean %}
+  mechanic/actions/perform
+{% endif %}
 ```
 
 [Learn about event subscriptions in Mechanic](https://learn.mechanic.dev/core/tasks/subscriptions)
@@ -86,6 +91,12 @@ This advanced task allows you to schedule price change events for your store, us
 - This task only manages variant prices. Product and theme publishing are not handled by this task.
 - Variants that are already part of an ongoing price change event will not be modified if targeted by a new price change event.
 - The "Do not restore prices on reset" option may be used when clearing out older price change events if there is a concern of reverting old pricing.
+
+## Optional Shopify Analytics annotations
+
+Turn on **Add annotations to Shopify Analytics** to add one date range for a scheduled promotion. Give the event an optional annotation title before scheduling it. The task uses the first product batch as a sample. Once Shopify confirms that batch, the marker shows the start and planned end. The first confirmed rollback batch updates the end, including early cancellation. The marker does not verify every product. If the sample fails or no prices are changed, no new marker is created. A reset, cleared cache, event longer than 60 days or disabling the option can leave the planned end in place.
+
+Use Shopify API 2026-10 or later. Annotation access includes reading staff notes. In a time-based Shopify report, turn on **Show annotations** and include **Apps**. Only the creating app can remove its markers. Check the chart before retrying an uncertain write.
 
 ## Installing this task
 
